@@ -10,6 +10,8 @@ const CODE_CONSENT_DECLINED := "consentDeclined"
 const CODE_INVALID_PARAMS := "invalidParams"
 ## 確認用の表示（[code]GRush.player_state.preview_received[/code]）を購読していないので、他のプレイヤーの公開プレイヤー状態を読めない。
 const CODE_PREVIEW_REQUIRED := "previewRequired"
+## [code]GRush.notifications[/code] の key の通知を、GameRush の Studio で定めていない。
+const CODE_NOTIFICATION_NOT_FOUND := "notificationNotFound"
 const CODE_INTERNAL := "internal"
 
 
@@ -33,7 +35,7 @@ static func map_code(code: String) -> String:
 			return code
 		CODE_SIGN_IN_REQUIRED, CODE_CONSENT_DECLINED, CODE_INVALID_PARAMS:
 			return code
-		CODE_PREVIEW_REQUIRED:
+		CODE_PREVIEW_REQUIRED, CODE_NOTIFICATION_NOT_FOUND:
 			return code
 		_:
 			return CODE_INTERNAL

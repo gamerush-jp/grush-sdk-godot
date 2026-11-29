@@ -103,6 +103,13 @@ func _invoke(method: String, params: Dictionary) -> Variant:
 		"app.getServerTime":
 			var clock := JavaScriptBridge.get_interface("GRushTime")
 			return clock.getServerTime() if clock != null else null
+		# 呼ぶのは版数 17 以上のランタイムだけ（grush_notifications_api.gd）で、どちらの関数も持つ。
+		"notifications.schedule":
+			var scheduler := JavaScriptBridge.get_interface("GRushNotifications")
+			return scheduler.schedule(str(params.get("key", ""))) if scheduler != null else null
+		"notifications.cancel":
+			var canceller := JavaScriptBridge.get_interface("GRushNotifications")
+			return canceller.cancel(str(params.get("key", ""))) if canceller != null else null
 		"net.join":
 			if net == null:
 				return null

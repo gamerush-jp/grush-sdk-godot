@@ -37,6 +37,7 @@ const ShopApi := preload("res://addons/grush_sdk/grush_shop_api.gd")
 const ShopWeb := preload("res://addons/grush_sdk/grush_shop_web.gd")
 const ShopMock := preload("res://addons/grush_sdk/grush_shop_mock.gd")
 const TimeApi := preload("res://addons/grush_sdk/grush_time_api.gd")
+const NotificationsApi := preload("res://addons/grush_sdk/grush_notifications_api.gd")
 
 var backend: RefCounted
 var player: RefCounted
@@ -58,6 +59,8 @@ var trade: RefCounted
 var shop: RefCounted
 ## サーバの時刻。端末の時計を進めても変わらない時刻を、ログインボーナスや日替わりの判定に使う。
 var time: RefCounted
+## Studio で定めた通知の予約と取り消し。
+var notifications: RefCounted
 
 
 func _ready() -> void:
@@ -100,6 +103,7 @@ func use_backend(replacement: RefCounted) -> void:
 	inbox = InboxApi.new(self, backend)
 	trade = TradeApi.new(self, backend)
 	time = TimeApi.new(self, backend)
+	notifications = NotificationsApi.new(self, backend)
 	if shop == null:
 		shop = ShopApi.new(self, backend, _shop_transport(backend))
 	else:
@@ -121,6 +125,7 @@ func _dispose() -> void:
 	inbox = null
 	trade = null
 	time = null
+	notifications = null
 
 
 func is_available() -> bool:

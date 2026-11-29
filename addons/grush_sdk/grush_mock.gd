@@ -44,6 +44,10 @@ static var invite_count := 1
 ## モックが受けた分析イベント。GameRush へ渡すのと同じ形の Dictionary で、直近の 200 件を古い順に持つ。
 ## 空にするときは clear() する。
 static var analytics_events: Array[Dictionary] = []
+## Studio で定めた通知の key に見立てる並び。`GRush.notifications` はここにある key だけを受け、ほかは
+## notificationNotFound で断る。モックは予約の状態を [member notification_states]（key → bool）に持ち、通知は送らない。
+static var notifications: Array[String] = []
+static var notification_states: Dictionary = {}
 
 
 ## モックの自分の疑似 ID。初めて読んだときに作り、user:// に残す。

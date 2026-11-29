@@ -8,8 +8,10 @@ const Manifest := preload("res://addons/grush_sdk/grush_mock_manifest.gd")
 
 const STATE_PATH := GRushMock.STATE_PATH
 const STATE_SECTION := GRushMock.STATE_SECTION
-# モックが実装している一番新しい機能（サインインの促しとサーバの時刻）の版数。
-const MOCK_PROTOCOL_VERSION := 16
+# モックが実装している一番新しい機能（Studio で定めた通知の予約）の版数。
+const MOCK_PROTOCOL_VERSION := 17
+# GameRush と同じ、Studio で定める通知の key の形。
+const NOTIFICATION_KEY_PATTERN := "^[a-z0-9][a-z0-9_-]{0,31}\\z"
 # 1回の招待で選べる人数の上限。
 const INVITE_MAX_RECIPIENTS := 30
 # GameRush と同じ mode と部屋コードの形。`$` は末尾の改行の前でも合うので `\z` で終える。
@@ -36,6 +38,7 @@ var _net_handler := Callable()
 var _random := RandomNumberGenerator.new()
 var _mode_pattern := RegEx.create_from_string(MODE_PATTERN)
 var _room_code_pattern := RegEx.create_from_string(ROOM_CODE_PATTERN)
+var _notification_key_pattern := RegEx.create_from_string(NOTIFICATION_KEY_PATTERN)
 
 
 func _init() -> void:
@@ -165,6 +168,10 @@ func _handle(method: String, params: Dictionary) -> Dictionary:
 		"app.getServerTime":
 			# モックのサーバはこの端末なので、端末の時計を返す。
 			return Result.ok({"serverTimeMs": Time.get_unix_time_from_system() * 1000.0})
+		"notifications.schedule":
+			return _notification_schedule(params, true)
+		"notifications.cancel":
+			return _notification_schedule(params, false)
 		"net.join":
 			return _join(params)
 		"net.invite":
@@ -330,6 +337,23 @@ func _request_profile() -> Dictionary:
 		)
 	_set_consent(true)
 	return Result.ok(_player_wire(true))
+
+
+# GameRush と同じ順で断る。key の形はランタイムが、サインインと定義の有無は GameRush が確かめる。
+func _notification_schedule(params: Dictionary, scheduled: bool) -> Dictionary:
+	var key: Variant = params.get("key")
+	if not key is String or _notification_key_pattern.search(key) == null:
+		return Result.failure(
+			Result.CODE_INVALID_PARAMS, "key must be a notification key defined in the GameRush Studio."
+		)
+	if not GRushMock.signed_in:
+		return Result.failure(Result.CODE_SIGN_IN_REQUIRED, "Sign-in is required for notifications.")
+	if not GRushMock.notifications.has(key):
+		return Result.failure(
+			Result.CODE_NOTIFICATION_NOT_FOUND, "No notification is defined for key \"%s\"." % key
+		)
+	GRushMock.notification_states[key] = scheduled
+	return Result.ok({"key": key, "scheduled": scheduled})
 
 
 func _set_consent(value: bool) -> void:

@@ -4,7 +4,7 @@ GameRush の GameAPI を Godot 4 から呼ぶアドオン。ビルドの書き�
 
 ## 導入
 
-[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.21.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
+[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.22.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
 
 書き出しは Web。それ以外のプラットフォームでは自動的にモックへ落ちる。
 
@@ -71,6 +71,24 @@ if now["ok"] and is_new_day(last_bonus_at, now["value"]["server_time_ms"]):
 - 読めなかったときに端末の時計で答えることはしない。サーバへ届かないときは `unavailable`、ランタイムの版数が 16 未満と GameRush の外では `unsupported`
 - 2 秒に 1 回より多く呼ぶと（続けて 3 回までは通る）`rateLimited`。毎フレーム読むなら、読んだ値と `Time.get_ticks_msec()` の差を持って見積もる
 - エディタのモックは端末の時計を返す
+
+### 通知の予約
+
+`GRush.notifications.schedule(key)`・`cancel(key)` は、GameRush の Studio で定めた通知（決まった文面と、送る時機）を、ゲームの中から予約・取り消す。送る時機は「遊んでから N 時間後」「翌日の H 時（プレイヤーの地域の時刻）」「ランキングの順位が変わったとき」から選び、文面は言語ごとに 60 文字まで書ける。
+
+```gdscript
+# スタミナを使い切ったら、回復する頃に知らせる（Studio で key "stamina"・「遊んでから 3 時間後」と定める）
+var scheduled: Dictionary = await GRush.notifications.schedule("stamina")
+# 回復を待たずに遊び直したら取り消す
+var cancelled: Dictionary = await GRush.notifications.cancel("stamina")
+```
+
+- 値は `key` と `scheduled`（呼んだ後の状態の `bool`）を持つ
+- 時間の契機は、そのゲームを最後に遊んだ時刻と `schedule` を呼んだ時刻の遅いほうから数える。`schedule` を呼ばなくても、遊んだ人には定めた通知が届く。`schedule` は起点を今に進め、`cancel` で取り消した通知を戻す
+- `cancel` した通知は、次に `schedule` を呼ぶまでそのプレイヤーへ届かない
+- 届くのは、サインインしていてアプリで通知を有効にしている、直近 14 日以内に遊んだプレイヤーだけ。同じゲームからは 1 人に 24 時間で 1 通まで。届いたかどうかはゲームには分からない
+- ゲストは `signInRequired`、Studio で定めていない `key` は `notificationNotFound`、形の合わない `key`（英小文字・数字・`_`・`-` の 32 文字まで）は `invalidParams`、ランタイムの版数が 17 未満と GameRush の外では `unsupported`。2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）`rateLimited`
+- エディタのモックは `GRushMock.notifications`（既定は空）に置いた `key` だけを受け、通知は送らない
 
 ### 部屋の定員と形
 
