@@ -97,6 +97,12 @@ func _invoke(method: String, params: Dictionary) -> Variant:
 			return player.requestProfile() if player != null else null
 		"player.revokeProfile":
 			return player.revokeProfile() if player != null else null
+		# 呼ぶのは版数 16 以上のランタイムだけ（grush_player_api.gd・grush_time_api.gd）で、どちらの関数も持つ。
+		"player.requestSignIn":
+			return player.requestSignIn() if player != null else null
+		"app.getServerTime":
+			var clock := JavaScriptBridge.get_interface("GRushTime")
+			return clock.getServerTime() if clock != null else null
 		"net.join":
 			if net == null:
 				return null

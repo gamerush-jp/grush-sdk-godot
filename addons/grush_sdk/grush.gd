@@ -36,6 +36,7 @@ const TradeApi := preload("res://addons/grush_sdk/grush_trade_api.gd")
 const ShopApi := preload("res://addons/grush_sdk/grush_shop_api.gd")
 const ShopWeb := preload("res://addons/grush_sdk/grush_shop_web.gd")
 const ShopMock := preload("res://addons/grush_sdk/grush_shop_mock.gd")
+const TimeApi := preload("res://addons/grush_sdk/grush_time_api.gd")
 
 var backend: RefCounted
 var player: RefCounted
@@ -55,6 +56,8 @@ var inbox: RefCounted
 var trade: RefCounted
 ## 作者のアイテム販売。商品を読み、買い、届いたアイテムを受け取る。
 var shop: RefCounted
+## サーバの時刻。端末の時計を進めても変わらない時刻を、ログインボーナスや日替わりの判定に使う。
+var time: RefCounted
 
 
 func _ready() -> void:
@@ -96,6 +99,7 @@ func use_backend(replacement: RefCounted) -> void:
 	analytics = AnalyticsApi.new(self, _analytics_transport(backend))
 	inbox = InboxApi.new(self, backend)
 	trade = TradeApi.new(self, backend)
+	time = TimeApi.new(self, backend)
 	if shop == null:
 		shop = ShopApi.new(self, backend, _shop_transport(backend))
 	else:
@@ -116,6 +120,7 @@ func _dispose() -> void:
 	analytics = null
 	inbox = null
 	trade = null
+	time = null
 
 
 func is_available() -> bool:

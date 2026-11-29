@@ -4,7 +4,7 @@ GameRush の GameAPI を Godot 4 から呼ぶアドオン。ビルドの書き�
 
 ## 導入
 
-[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.20.1`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
+[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.21.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
 
 書き出しは Web。それ以外のプラットフォームでは自動的にモックへ落ちる。
 
@@ -39,6 +39,38 @@ if self_result["ok"] and self_result["value"]["is_creator"]:
 - ゲストは常に `false`
 - 共同制作者を承諾したとき・外したときは、反映に最大 30 秒ほどかかる
 - エディタのモックは既定で `true`。`GRushMock.is_creator = false` で作者でない人として試せる（`GRushMock.signed_in = false` では常に `false`）
+
+### サインインを促す
+
+`GRush.player.request_sign_in()` は、ゲストに GameRush のサインインのシートを出す。「サインインして続ける」のような、プレイヤーが押したボタンに応えて呼ぶ。
+
+```gdscript
+var self_result: Dictionary = await GRush.player.get_self()
+if self_result["ok"] and self_result["value"]["is_guest"]:
+    save_progress()
+    var asked: Dictionary = await GRush.player.request_sign_in()
+```
+
+- 値の `status` は、シートを出したら `"opened"`（`PlayerApi.SIGN_IN_OPENED`）、サインイン済みならシートを出さずに `"alreadySignedIn"`（`SIGN_IN_ALREADY_SIGNED_IN`）で、どちらもすぐ返る。シートの答えは待たない
+- **サインインできたかは結果では分からない。** プレイヤーがサインインすると GameRush はページを読み込み直し、ゲームは最初から起動し直す。次の起動で `get_self()` の `is_guest` を見る。読み込み直す前にセーブしておく
+- ゲームのスライドが前面にないとき・プレイヤーが別の画面（閲覧など）を見ているとき・ほかのシートが出ているときは `unavailable`。プレイヤーがシートをサインインせずに閉じてから 3 分の間と、10 秒に 1 回より多く呼んだときは `rateLimited`
+- シートを出せない面（埋め込みなど）・ランタイムの版数が 16 未満・GameRush の外では `unsupported`
+- エディタのモックはシートを出さず、`GRushMock.signed_in` が `false` なら `"opened"`、`true` なら `"alreadySignedIn"` を返す
+
+### サーバの時刻
+
+`GRush.time.get_server_time()` は、端末の時計を進めても変わらない GameRush のサーバの時刻を読む。ログインボーナスや日替わりの判定に使う。
+
+```gdscript
+var now: Dictionary = await GRush.time.get_server_time()
+if now["ok"] and is_new_day(last_bonus_at, now["value"]["server_time_ms"]):
+    give_daily_bonus(now["value"]["server_time_ms"])
+```
+
+- 値の `server_time_ms` は UNIX 時刻のミリ秒の `int`。呼ぶたびにサーバへ問い合わせ、往復の時間の半分を足して返す。誤差は往復の時間の半分まで
+- 読めなかったときに端末の時計で答えることはしない。サーバへ届かないときは `unavailable`、ランタイムの版数が 16 未満と GameRush の外では `unsupported`
+- 2 秒に 1 回より多く呼ぶと（続けて 3 回までは通る）`rateLimited`。毎フレーム読むなら、読んだ値と `Time.get_ticks_msec()` の差を持って見積もる
+- エディタのモックは端末の時計を返す
 
 ### 部屋の定員と形
 

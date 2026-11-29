@@ -8,8 +8,8 @@ const Manifest := preload("res://addons/grush_sdk/grush_mock_manifest.gd")
 
 const STATE_PATH := GRushMock.STATE_PATH
 const STATE_SECTION := GRushMock.STATE_SECTION
-# モックが実装している一番新しい機能（アイテムの販売の抽選）の版数。
-const MOCK_PROTOCOL_VERSION := 15
+# モックが実装している一番新しい機能（サインインの促しとサーバの時刻）の版数。
+const MOCK_PROTOCOL_VERSION := 16
 # 1回の招待で選べる人数の上限。
 const INVITE_MAX_RECIPIENTS := 30
 # GameRush と同じ mode と部屋コードの形。`$` は末尾の改行の前でも合うので `\z` で終える。
@@ -159,6 +159,12 @@ func _handle(method: String, params: Dictionary) -> Dictionary:
 		"player.revokeProfile":
 			_set_consent(false)
 			return Result.ok(_player_wire(false))
+		"player.requestSignIn":
+			# モックはサインインのシートを出さない。ゲストには GameRush と同じく opened を返し、ゲストのままにする。
+			return Result.ok({"status": "alreadySignedIn" if GRushMock.signed_in else "opened"})
+		"app.getServerTime":
+			# モックのサーバはこの端末なので、端末の時計を返す。
+			return Result.ok({"serverTimeMs": Time.get_unix_time_from_system() * 1000.0})
 		"net.join":
 			return _join(params)
 		"net.invite":
