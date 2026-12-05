@@ -119,7 +119,7 @@ hub の部屋の非ホストが送れるのは、ホスト宛てと全員宛て�
 var joined: Dictionary = await GRush.net.join_with({"mode": "arena", "prefer_friends": true})
 ```
 
-`join_with` に `"prefer_friends": true` を渡すと、GameRush が相互フォローの相手が居る部屋を優先して選ぶ。同じ `mode` と定員と形の部屋の中から選ぶ。既定は `false`。相手の居る部屋が無いとき・ゲストのとき・`room_code` か招待で入るときは、通常の振り分けで入り、失敗にはならない。誰が相手かはゲームへ返らない。`join_with` の結果にも `GRushRoom` にも相手の情報は無く、ゲームが見るのは部屋の peer だけ。`bool` でない値は `invalidParams`。フレンド優先を知らない古いアプリの GameRush では、通常の振り分けで入る。
+`join_with` に `"prefer_friends": true` を渡すと、GameRush が相互フォローの相手が居る部屋を優先して選ぶ。同じ `mode` と定員と形の部屋の中から選ぶ。既定は `false`。相手の居る部屋が無いとき・ゲストのとき・プロフィールをゲームに見せない設定のとき・`room_code` か招待で入るときは、通常の振り分けで入り、失敗にはならない。誰が相手かはゲームへ返らない。`join_with` の結果にも `GRushRoom` にも相手の情報は無く、ゲームが見るのは部屋の peer だけ。`null` を含め `bool` でない値は `invalidParams`。フレンド優先を知らない古いアプリの GameRush では、通常の振り分けで入る。
 
 ### フレンドを部屋へ招く
 

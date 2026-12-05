@@ -57,7 +57,8 @@ func join(mode := "default", room_code := "", target_room_size := 0) -> Dictiona
 ## 渡さなければ最初に入った peer がホスト。どちらでもホストは替わることがあるので、
 ## [signal GRushRoom.host_changed] を受ける。
 ## [br]- [code]prefer_friends[/code]: bool。[code]true[/code] で、自動の割り当てのときに相互フォローの相手が居る部屋を
-## 優先する。既定 [code]false[/code]。相手の居る部屋が無いとき・ゲストのとき・[code]room_code[/code] か招待で入るときは
+## 優先する。既定 [code]false[/code]。[code]null[/code] を含め bool でない値は invalidParams。相手の居る部屋が無いとき・
+## ゲストのとき・プロフィールをゲームに見せない設定のとき・[code]room_code[/code] か招待で入るときは
 ## 通常の割り当てになり、失敗にしない。誰が相手かはゲームへ返らない。ランタイムの版数を問わずに渡し、
 ## フレンド優先を知らない古い GameRush は無視して通常の割り当てで入る。
 ## [br][code]max_peers[/code]・[code]topology[/code]・[code]host_selection[/code] のどれかを渡したとき、
@@ -84,10 +85,12 @@ func join_with(options: Dictionary = {}) -> Dictionary:
 	)
 	if needs_room_config and _grush.protocol_version() < ROOM_CONFIG_PROTOCOL_VERSION:
 		return Result.unsupported()
-	# false は省略と同じなので送らない。bool でない値は送り、GameRush が invalidParams で返す。
-	var prefer_friends: Variant = options.get("prefer_friends")
-	if prefer_friends != null and not (prefer_friends is bool and not prefer_friends):
-		params["preferFriends"] = prefer_friends
+	# false は省略と同じなので送らない。bool でない値は null も含めて送り、GameRush が invalidParams で返す。
+	# JavaScript の SDK と同じく、キーを書いた null を省略として黙って捨てない。
+	if options.has("prefer_friends"):
+		var prefer_friends: Variant = options["prefer_friends"]
+		if not (prefer_friends is bool and not prefer_friends):
+			params["preferFriends"] = prefer_friends
 	return await _join(params)
 
 
