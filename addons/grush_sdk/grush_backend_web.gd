@@ -116,6 +116,8 @@ func _invoke(method: String, params: Dictionary) -> Variant:
 			return net.join(_to_js(params))
 		"net.invite":
 			return _invite_of(net)
+		"net.openPeerProfile":
+			return _open_peer_profile_of(net, str(params.get("pseudoId", "")))
 		"net.leave":
 			var leaving := _room
 			_release_room()
@@ -249,6 +251,14 @@ static func _invite_of(net: Variant) -> Variant:
 	return net.call("invite")
 
 
+# net.openPeerProfile を呼ぶ。版数 18 未満のランタイムの GRushNet は openPeerProfile を持たないので、そのときは
+# 呼ばずに null（unsupported）を返す。
+static func _open_peer_profile_of(net: Variant, pseudo_id: String) -> Variant:
+	if net == null or net.get("openPeerProfile") == null:
+		return null
+	return net.call("openPeerProfile", pseudo_id)
+
+
 static func _js_value(value: Variant) -> Variant:
 	if value == null:
 		return null
@@ -316,6 +326,8 @@ func _value_of(method: String, value: Variant) -> Variant:
 		"shop.products", "shop.pending", "shop.owned":
 			return _gd_value(value)
 		"net.invite":
+			return _gd_value(value)
+		"net.openPeerProfile":
 			return _gd_value(value)
 	return null
 

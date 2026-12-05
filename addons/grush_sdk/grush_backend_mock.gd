@@ -8,8 +8,8 @@ const Manifest := preload("res://addons/grush_sdk/grush_mock_manifest.gd")
 
 const STATE_PATH := GRushMock.STATE_PATH
 const STATE_SECTION := GRushMock.STATE_SECTION
-# モックが実装している一番新しい機能（Studio で定めた通知の予約）の版数。
-const MOCK_PROTOCOL_VERSION := 17
+# モックが実装している一番新しい機能（部屋の相手のプロフィール）の版数。
+const MOCK_PROTOCOL_VERSION := 18
 # GameRush と同じ、Studio で定める通知の key の形。
 const NOTIFICATION_KEY_PATTERN := "^[a-z0-9][a-z0-9_-]{0,31}\\z"
 # 1回の招待で選べる人数の上限。
@@ -24,6 +24,9 @@ const MESH_MAX_PEERS := 16
 const TOPOLOGIES := ["mesh", "hub"]
 
 var _members: Array = []
+# ゲームと同じ部屋に居たことのある add_peer の相手の疑似 ID（キーだけを使う）。GameRush は今の部屋の相手と最近
+# （30 分以内、新しい順に 32 人まで）同じ部屋に居た相手のプロフィールを開く。モックは区切りを持たない。
+var _met: Dictionary = {}
 var _outgoing_seq: Dictionary = {}
 var _local_index := -1
 var _consented := false
@@ -77,6 +80,8 @@ func add_peer(display_name: String, avatar_url: Variant = null) -> RefCounted:
 	peer.pseudo_id = "mock-peer-%d" % peer.index
 	peer.display_name = display_name
 	peer.avatar_url = avatar_url
+	if _local_index >= 0:
+		_met[peer.pseudo_id] = true
 	_members.append({"index": peer.index, "peer": peer})
 	_members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["index"] < b["index"])
 	_announce("peerjoin", peer.index, _peer_wire(peer.index))
@@ -176,6 +181,8 @@ func _handle(method: String, params: Dictionary) -> Dictionary:
 			return _join(params)
 		"net.invite":
 			return _invite()
+		"net.openPeerProfile":
+			return _open_peer_profile(params)
 		"net.leave":
 			_leave()
 			return Result.ok(null)
@@ -377,6 +384,26 @@ func _invite() -> Dictionary:
 	return Result.ok({"status": "sent", "count": count})
 
 
+# GameRush の部屋の相手のプロフィールのシートの代わり。シートは出さず、GameRush と同じくいつも closed を返す。
+# GameRush と違い、空でない文字列ならどれも疑似 ID として読む。モックの相手の疑似 ID は mock-peer-… で、GameRush の
+# 疑似 ID の形ではないため。開けるのは、ゲームと同じ部屋に居たことのある相手だけ。
+func _open_peer_profile(params: Dictionary) -> Dictionary:
+	var pseudo_id: Variant = params.get("pseudoId")
+	if not (pseudo_id is String) or pseudo_id == "":
+		return Result.failure(Result.CODE_INVALID_PARAMS, "pseudoId must be a peer's pseudoId.")
+	if not GRushMock.signed_in:
+		return Result.failure(
+			Result.CODE_SIGN_IN_REQUIRED, "Sign-in is required to open a player profile."
+		)
+	if not _met.has(pseudo_id):
+		return Result.failure(
+			Result.CODE_UNAVAILABLE,
+			"Only players in the current room or recently in the same room can be opened."
+		)
+	print("[GRushMock] opened the profile of %s" % pseudo_id)
+	return Result.ok({"status": "closed"})
+
+
 # GameRush と同じく、今の部屋を先に抜け、失敗しても戻らない。形の誤りはゲームが直すので invalidParams、
 # 埋まった部屋は待てば入れるので unavailable で返す。
 func _join(params: Dictionary) -> Dictionary:
@@ -426,6 +453,9 @@ func _join(params: Dictionary) -> Dictionary:
 	var existing: Array = []
 	for entry in _members:
 		existing.append(_peer_wire(int(entry["index"])))
+		var met_peer: Variant = entry.get("peer")
+		if met_peer != null:
+			_met[met_peer.pseudo_id] = true
 	_local_index = index
 	_members.append({"index": _local_index, "peer": null})
 	_members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["index"] < b["index"])

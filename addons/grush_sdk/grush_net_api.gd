@@ -14,6 +14,8 @@ const TOPOLOGY_HUB := "hub"
 ## 部屋への招待（[method invite]）と、招待から開いたときの部屋（[code]GRush.launch[/code] の
 ## [code]invite[/code]）を持つランタイムの版数。
 const INVITE_PROTOCOL_VERSION := 13
+## 部屋の相手のプロフィールのシート（[method open_peer_profile]）を出せるランタイムの版数。
+const PEER_PROFILE_PROTOCOL_VERSION := 18
 
 var room: GRushRoom = null
 
@@ -128,6 +130,39 @@ func invite() -> Dictionary:
 		and count > 0
 	)
 	return Result.ok({"status": "sent" if sent else "cancelled", "count": int(count) if sent else 0})
+
+
+## 部屋の相手のプロフィールを GameRush のシートで見せ、プレイヤーがその場でフォローできるようにする。
+## [param pseudo_id] は [method GRushRoom.peers] の [code]pseudo_id[/code]。開けるのは、今の部屋に居る相手と、最近 30 分
+## 以内に同じ部屋に居た相手（新しい順に 32 人まで）で、部屋を出た後のリザルト画面からも開ける。プレイヤーがシートを
+## 閉じると返り、value はいつも [code]{"status": "closed"}[/code]。相手の名前・ハンドル・フォローの関係と、プレイヤーが
+## シートでしたことはゲームへ渡らない。
+## [br]シートを出している間もゲームは止まらず、部屋の相手との対戦は続く。ゲームのスライドが前面にないとき・
+## プレイヤーが別の画面（閲覧など）を見ているとき、何もせずに閉じたスライドで閉じてから 15 秒の間は、シートを出さずに
+## すぐ closed を返す。
+## 疑似 ID の形でない値は invalidParams、ゲストなら signInRequired、自分と同じ部屋に居たことの無い相手は unavailable、
+## 3 秒に 1 回より多く呼ぶと（続けて 2 回までは通る）rateLimited。シートを出せない面（埋め込みなど）と、ランタイムの
+## 版数が [constant PEER_PROFILE_PROTOCOL_VERSION] 未満のときと GameRush の外では unsupported。
+func open_peer_profile(pseudo_id: String) -> Dictionary:
+	if not _grush.is_available() or _grush.protocol_version() < PEER_PROFILE_PROTOCOL_VERSION:
+		return Result.unsupported()
+	var pending := Call.new()
+	# 疑似 ID の形はランタイムが確かめるので、そのまま渡す。
+	_backend.call_api(
+		"net.openPeerProfile",
+		{"pseudoId": pseudo_id},
+		func(result: Dictionary) -> void: pending.resolve(result)
+	)
+	var response: Dictionary = await pending.completed
+	if not response["ok"]:
+		return response
+	# 答えはシートを閉じた合図だけなので、Dictionary ならいつも closed で、中身は見ない（JavaScript と Unity の SDK と
+	# 同じ）。
+	if not (response["value"] is Dictionary):
+		return Result.failure(
+			Result.CODE_INTERNAL, "GameRush returned an unreadable peer profile result."
+		)
+	return Result.ok({"status": "closed"})
 
 
 func _join(params: Dictionary) -> Dictionary:
