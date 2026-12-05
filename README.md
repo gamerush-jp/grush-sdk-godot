@@ -4,7 +4,7 @@ GameRush の GameAPI を Godot 4 から呼ぶアドオン。ビルドの書き�
 
 ## 導入
 
-[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.22.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
+[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.23.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
 
 書き出しは Web。それ以外のプラットフォームでは自動的にモックへ落ちる。
 
@@ -112,6 +112,14 @@ hub の部屋の非ホストが送れるのは、ホスト宛てと全員宛て�
 送れる数は毎秒、定員 8 以下の mesh で 30 通、定員 9 以上の mesh と hub の非ホストで 20 通。hub のホストは人数に応じて増える。超えた分は `"rateLimited"` で捨てられる。
 
 `max_peers`・`topology`・`host_selection` のどれかを渡したとき、古い GameRush（`protocol_version` 11 未満）では `unsupported`。定員と形を知らない古いアプリの GameRush は、それらを無視して 8 人の mesh の部屋へ入る（`target_room_size` が 9 以上なら `invalidParams`）。入った部屋の実際の定員と形は `room.max_peers` と `room.topology` で確かめる。`protocol_version` 11 未満では 8 と `"mesh"`。`room_code` で指定した部屋が違う定員か形で既にあるときは `invalidParams`。
+
+### フレンドが居る部屋を優先する
+
+```gdscript
+var joined: Dictionary = await GRush.net.join_with({"mode": "arena", "prefer_friends": true})
+```
+
+`join_with` に `"prefer_friends": true` を渡すと、GameRush が相互フォローの相手が居る部屋を優先して選ぶ。同じ `mode` と定員と形の部屋の中から選ぶ。既定は `false`。相手の居る部屋が無いとき・ゲストのとき・`room_code` か招待で入るときは、通常の振り分けで入り、失敗にはならない。誰が相手かはゲームへ返らない。`join_with` の結果にも `GRushRoom` にも相手の情報は無く、ゲームが見るのは部屋の peer だけ。`bool` でない値は `invalidParams`。フレンド優先を知らない古いアプリの GameRush では、通常の振り分けで入る。
 
 ### フレンドを部屋へ招く
 
@@ -352,7 +360,7 @@ opponent.received.connect(func(message: Dictionary) -> void: opponent.send(reply
 
 `GRush.mock_add_peer` で作った相手は同じプロセス内の2人目の peer として部屋に入り、送受信が実際に往復する。部屋が埋まっていれば `null` を返す。モックの部屋の定員は、部屋の定員（`join_with` の `max_peers`、既定 8）と `GRushMock.max_peers`（既定 100）の小さいほう。満員を試すときは `GRushMock.max_peers` を下げる。
 
-モックの `GRush.net.join` と `join_with` は GameRush と同じく、`mode`（英数字と `._:-` の1〜32文字）か `room_code`（英数字の4〜12文字）の形が違うとき、`max_peers` が 1〜100 の整数でないとき、`topology` が `"mesh"` でも `"hub"` でもないとき、mesh の `max_peers` が 16 を超えるとき、`target_room_size` が 1〜定員でないとき（`join` の 0 は未指定）は `invalidParams` で失敗する。部屋が埋まっていれば `unavailable` で失敗する。モックの部屋は、無人のときに入った `join` の定員と形を覚え、`add_peer` の相手だけがいる部屋は次の `join` の定員と形を受ける。覚えた定員か形と違う `join` は、`room_code` を渡していれば `invalidParams`、渡していなければ `add_peer` の相手を外して新しい部屋で始める。hub の部屋では GameRush と同じく、非ホストの全員宛てはホストにだけ届き、ホスト以外の宛先は捨てる（自分が送った分は `error_received` に `"targetNotAllowed"` が届く）。ホストは最も小さい index の peer で、`host_selection` は使わない。入力を束ねる・送信の数を数える・ホストが止まったとみなすことはしない。
+モックの `GRush.net.join` と `join_with` は GameRush と同じく、`mode`（英数字と `._:-` の1〜32文字）か `room_code`（英数字の4〜12文字）の形が違うとき、`max_peers` が 1〜100 の整数でないとき、`topology` が `"mesh"` でも `"hub"` でもないとき、mesh の `max_peers` が 16 を超えるとき、`target_room_size` が 1〜定員でないとき（`join` の 0 は未指定）は `invalidParams` で失敗する。部屋が埋まっていれば `unavailable` で失敗する。モックの部屋は、無人のときに入った `join` の定員と形を覚え、`add_peer` の相手だけがいる部屋は次の `join` の定員と形を受ける。覚えた定員か形と違う `join` は、`room_code` を渡していれば `invalidParams`、渡していなければ `add_peer` の相手を外して新しい部屋で始める。hub の部屋では GameRush と同じく、非ホストの全員宛てはホストにだけ届き、ホスト以外の宛先は捨てる（自分が送った分は `error_received` に `"targetNotAllowed"` が届く）。ホストは最も小さい index の peer で、`host_selection` は使わない。`prefer_friends` は `bool` かだけを確かめ、通常の振り分けで入る。入力を束ねる・送信の数を数える・ホストが止まったとみなすことはしない。
 
 モックの部屋は1つなので、`room_code` を渡さない `join` の `target_room_size` は次のように働く。今の部屋の人数が `target_room_size`（モックの部屋の定員のほうが小さければその定員）以上なら、`GRush.mock_add_peer` で作った相手を外して `MOCKROOM2`、`MOCKROOM3` … の新しい部屋で始める。それより少なければ今の部屋へ入る。外された相手の `send` はどこへも届かない。部屋数の上限は無いので、GameRush で新しい部屋を作れないときの振り分けは再現しない。
 

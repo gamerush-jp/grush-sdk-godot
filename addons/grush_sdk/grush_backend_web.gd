@@ -483,4 +483,6 @@ static func _to_js(params: Dictionary) -> JavaScriptObject:
 		object.topology = params["topology"]
 	if params.has("hostSelection"):
 		object.hostSelection = params["hostSelection"]
+	if params.has("preferFriends"):
+		object.preferFriends = params["preferFriends"]
 	return object

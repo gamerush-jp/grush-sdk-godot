@@ -390,6 +390,9 @@ func _join(params: Dictionary) -> Dictionary:
 	var config := _room_config_of(params)
 	if config.is_empty():
 		return Result.failure(Result.CODE_INVALID_PARAMS, "Invalid room capacity or topology.")
+	# モックにフレンドは居ないので、preferFriends は bool かだけを確かめ、通常の割り当てで入る。
+	if params.has("preferFriends") and not (params["preferFriends"] is bool):
+		return Result.failure(Result.CODE_INVALID_PARAMS, "Invalid preferFriends.")
 	var has_target := params.has("targetRoomSize")
 	var target: Variant = params.get("targetRoomSize")
 	if has_target and not _is_target_room_size(target, int(config["max_peers"])):

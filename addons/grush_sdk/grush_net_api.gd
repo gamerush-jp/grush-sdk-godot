@@ -56,6 +56,10 @@ func join(mode := "default", room_code := "", target_room_size := 0) -> Dictiona
 ## [br]- [code]host_selection[/code]: [code]"auto"[/code] を渡すと、端末の性能と遅延で部屋がホストを選ぶ。
 ## 渡さなければ最初に入った peer がホスト。どちらでもホストは替わることがあるので、
 ## [signal GRushRoom.host_changed] を受ける。
+## [br]- [code]prefer_friends[/code]: bool。[code]true[/code] で、自動の割り当てのときに相互フォローの相手が居る部屋を
+## 優先する。既定 [code]false[/code]。相手の居る部屋が無いとき・ゲストのとき・[code]room_code[/code] か招待で入るときは
+## 通常の割り当てになり、失敗にしない。誰が相手かはゲームへ返らない。ランタイムの版数を問わずに渡し、
+## フレンド優先を知らない古い GameRush は無視して通常の割り当てで入る。
 ## [br][code]max_peers[/code]・[code]topology[/code]・[code]host_selection[/code] のどれかを渡したとき、
 ## ランタイムの版数が [constant ROOM_CONFIG_PROTOCOL_VERSION] 未満なら unsupported。
 ## 古いアプリの GameRush は定員と形を無視して 8 人の mesh の部屋へ入るので、入った部屋の定員と形は
@@ -80,6 +84,10 @@ func join_with(options: Dictionary = {}) -> Dictionary:
 	)
 	if needs_room_config and _grush.protocol_version() < ROOM_CONFIG_PROTOCOL_VERSION:
 		return Result.unsupported()
+	# false は省略と同じなので送らない。bool でない値は送り、GameRush が invalidParams で返す。
+	var prefer_friends: Variant = options.get("prefer_friends")
+	if prefer_friends != null and not (prefer_friends is bool and not prefer_friends):
+		params["preferFriends"] = prefer_friends
 	return await _join(params)
 
 
