@@ -1,9 +1,8 @@
 class_name GRushMockShop
 extends RefCounted
 
-## エディタ用のアイテム販売。[member products] を売り、[code]GRush.shop.purchase[/code] は決済の画面へ移らずに
-## その場で付与を pending に積んで `redirecting` を返し、[code]GRush.shop.pending_received[/code] を後のフレームで
-## 起こす。sku の形・ack の id（1〜100 件の UUID）・持っている買い切りの商品の `alreadyOwned` は GameRush と同じ
+## エディタ用のアイテム販売。[member products] を売り、[code]GRush.shop.purchase[/code] は iOS のアプリと同じく、
+## その場で付与を pending に積んで `purchased` を返す（[member purchase_status] が `"purchased"` のとき）。sku の形・ack の id（1〜100 件の UUID）・持っている買い切りの商品の `alreadyOwned` は GameRush と同じ
 ## 規則で弾く。消費の商品は GameRush と同じく何度でも買え、[code]GRush.shop.owned[/code] に入らない。
 ## 抽選の商品は確率どおりに（[member lottery_draw] を置けばそのアイテムを）1 つ引いて付与する。当たりが持っている
 ## 買い切りのアイテムなら、かぶりの扱いに従って代わりのアイテムを渡すか、もう 1 つ渡す（owned の `count` が増える）。
@@ -37,10 +36,12 @@ static var products: Array = [
 ## false にすると、Android のアプリと LINE の GameRush と同じく products が `enabled: false` の空の一覧になり、
 ## purchase が unsupported になる。
 static var purchase_available := true
-## purchase が返す答え。`"cancelled"` にすると、プレイヤーが決済をやめたときを試せる（付与は積まない）。
-## `"purchased"` にすると、iOS のアプリと同じく付与を pending に積んで `purchased` を返す（合図は起こさない）。
-## `"pending"` にすると、承認の待ちと同じく付与を積まずに `pending` を返す。
-static var purchase_status := "redirecting"
+## purchase が返す答え。既定の `"purchased"` では、iOS のアプリと同じく付与を pending に積んで `purchased` を返す
+## （合図は起こさない）。`"cancelled"` にすると、プレイヤーが購入をやめたときを試せる（付与は積まない）。
+## `"pending"` にすると、承認の待ちと同じく付与を積まずに `pending` を返す。非推奨の `"redirecting"` にすると、
+## 付与を積んで `redirecting` を返し、[code]GRush.shop.pending_received[/code] を後のフレームで起こす（GameRush は
+## どちらもしない）。
+static var purchase_status := "purchased"
 ## 抽選で必ず当てるアイテムの sku。その抽選の中身に無い sku と `""` では、確率どおりに引く。かぶりの扱いを試すのに
 ## 使う。
 static var lottery_draw := ""
@@ -56,7 +57,8 @@ static var _pending_token := 0
 static var _next_pending_token := 1
 
 
-## 決済を通さずに [param sku] の付与を pending に積み、合図を起こす。別の端末で買った分が届くのを試すのに使う。
+## 購入を通さずに [param sku] の付与を pending に積む。GameRush と同じく合図は起こさない。別の端末で買った分が
+## 届くのを試すのに使う。
 ## sku の形が合わなければ何もせず null、積めば付与（[code]GRush.shop.pending[/code] と同じ形）を返す。
 ## [member products] の消費の商品の付与は [code]GRush.shop.owned[/code] に入らない。[member products] の抽選の sku では、
 ## 購入と同じく 1 つを引いて、当たり（かぶったときは代わり）を積む。GameRush は抽選の商品そのものを付与しない。
@@ -77,7 +79,6 @@ static func grant(sku: String) -> Variant:
 			sku = _draw(lottery)["sku"]
 			break
 	var entry := _grant(sku)
-	_signal(sku)
 	return ShopApi.grant_of(_wire(entry, false), false)
 
 
@@ -156,12 +157,13 @@ static func handle_purchase(params: Dictionary) -> Dictionary:
 	if lottery != null:
 		result = _draw(lottery)
 	_grant(result["sku"])
-	if purchase_status == ShopApi.PURCHASE_PURCHASED:
-		# iOS のアプリは決済の画面へ移らないので、戻りの合図は無い。
-		result["status"] = ShopApi.PURCHASE_PURCHASED
-		return Result.ok(result)
-	_signal(result["sku"])
-	return Result.ok({"status": ShopApi.PURCHASE_REDIRECTING})
+	if purchase_status == ShopApi.PURCHASE_REDIRECTING:
+		# GameRush はこの値を返さず、合図も送らない。この値を置いたゲームのために残している。
+		_signal(result["sku"])
+		return Result.ok({"status": ShopApi.PURCHASE_REDIRECTING})
+	# iOS のアプリと同じく、付与を pending に積んで返す。合図は無い。
+	result["status"] = ShopApi.PURCHASE_PURCHASED
+	return Result.ok(result)
 
 
 static func handle_pending() -> Dictionary:

@@ -12,14 +12,14 @@ extends RefCounted
 ## 消費のアイテムを、ゲーム内通貨（ほかのアイテムや機能と交換する対価）として使ってはならない。抽選の商品を
 ## 作れるかは、GameRush の販売に関する取り決めに従う。
 ##
-## 購入できるのは Web の GameRush と iOS のアプリ。Android のアプリと LINE では [method purchase] が
-## unsupported、[method products] は `enabled` が false の空の一覧で、[method pending]・[method ack]・
-## [method owned] も unsupported。
+## 購入できるのは iOS のアプリ。Web の GameRush では [method products]・[method pending]・[method ack]・
+## [method owned] が使え、[method purchase] はアイテムをアプリで買えることを出して `cancelled` を返す（作者の
+## テスト購入は `purchased`）。Android のアプリと LINE では [method purchase] が unsupported、[method products] は
+## `enabled` が false の空の一覧で、[method pending]・[method ack]・[method owned] も unsupported。
 ##
 ## 取りこぼさないために、次の順で使う。
-## 1. [method purchase] を呼ぶ前にセーブする。`redirecting` が返ると、ページはすぐ決済の画面へ移る。
-## 2. 起動時、[signal pending_received] を受けたとき、[method purchase] が `purchased` を返したときに
-##    [method pending] を読む。
+## 1. [method purchase] を呼ぶ前にセーブする。
+## 2. 起動時と、[method purchase] が `purchased` を返したときに [method pending] を読む。
 ## 3. 付与をセーブに反映し、セーブを永続化してから [method ack] する。ack は「ゲームへ届けた」ことを表し、
 ##    ack するまで付与は pending に残る。
 ## 4. 反映した付与の id をセーブに持ち、同じ付与を二度反映しない。消費のアイテムは [method owned] で
@@ -85,14 +85,15 @@ const PRICES := [
 	Price.YEN_5000,
 ]
 
-## [method purchase] の答え。ページがすぐ決済の画面へ移る（Web）。
+## GameRush はこの値を返さない。モックは [code]GRushMockShop.purchase_status[/code] をこの値にしたときだけ返す。
+## @deprecated: GameRush はこの値を返さない。
 const PURCHASE_REDIRECTING := "redirecting"
-## [method purchase] の答え。買い終え、付与が [method pending] に入った（iOS のアプリ）。
+## [method purchase] の答え。買い終え、付与が [method pending] に入った（iOS のアプリと、作者のテスト購入）。
 const PURCHASE_PURCHASED := "purchased"
 ## [method purchase] の答え。支払いの確認や保護者の承認を待っている。済むと付与が [method pending] に入る
 ## （iOS のアプリ）。
 const PURCHASE_PENDING := "pending"
-## [method purchase] の答え。プレイヤーが購入をやめた。
+## [method purchase] の答え。プレイヤーが購入をやめた。Web の GameRush で [method purchase] を呼んだときも返る。
 const PURCHASE_CANCELLED := "cancelled"
 ## [method purchase] の答え。同じ買い切りの商品をもう持っている。消費と抽選のアイテムでは返らない。
 const PURCHASE_ALREADY_OWNED := "alreadyOwned"
@@ -105,10 +106,11 @@ const MAX_ACK_IDS := 100
 
 const UUID_PATTERN := "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"
 
-## 決済から戻って付与が届いたときに、買った商品の [param sku] で発火する。受けたら [method pending] を
-## 読んで反映する。接続より先に届いた分は、接続した後に1回だけ届く。JavaScript の呼び出しの中ではなく
-## `call_deferred` で後から配る。版数が [constant SHOP_PROTOCOL_VERSION] 未満のランタイムと GameRush の外では
-## 発火しない。[method GRush.use_backend] でバックエンドを差し替えても接続はそのまま、新しいバックエンドから届く。
+## 付与の合図を、商品の [param sku] で受ける。GameRush はこの合図を送らないので、GameRush の中では発火しない。
+## 届いたアイテムは、起動時と [method purchase] が `purchased` を返したときに [method pending] を読んで受け取る。
+## 接続しても失敗にはならない。モックは [code]GRushMockShop.purchase_status[/code] が [constant PURCHASE_REDIRECTING]
+## のときだけ発火する。
+## @deprecated: GameRush はこの合図を送らない。
 signal pending_received(sku: String)
 
 var _grush: Node
@@ -189,15 +191,13 @@ func products() -> Dictionary:
 	return Result.ok({"enabled": true, "products": items})
 
 
-## [param sku] の商品を買う。value は `PURCHASE_*` の定数の文字列で、`redirecting`（ページが決済の画面へ移る。
-## Web）・`purchased`（買い終え、付与が [method pending] に入った。iOS のアプリ）・`pending`（支払いの確認や
-## 保護者の承認の待ち。済むと [method pending] に入る。iOS のアプリ）・`cancelled`（プレイヤーがやめた）・
+## [param sku] の商品を買う。value は `PURCHASE_*` の定数の文字列で、`purchased`（買い終え、付与が [method pending]
+## に入った。iOS のアプリと、作者のテスト購入）・`pending`（支払いの確認や保護者の承認の待ち。済むと
+## [method pending] に入る。iOS のアプリ）・`cancelled`（プレイヤーがやめた。Web の GameRush で呼んだとき）・
 ## `alreadyOwned`（同じ買い切りの商品をもう持っている。消費と抽選のアイテムでは返らない）のどれか。この SDK が知らない
-## 値も文字列のまま返す。**呼ぶ前にセーブしておくこと。** `redirecting` の後、ゲームのページはすぐ閉じる。
-## 付与は決済から戻ったときに [signal pending_received] と [method pending] で届く。`purchased` が返ったら
-## [method pending] を読む。
-## sku が `^[a-z0-9][a-z0-9_.-]{0,63}$` に合わなければ送らずに invalidParams。ゲストは signInRequired、
-## Android のアプリと LINE では unsupported。プレイヤーの答えを待つので、返るまで長くかかることがある。
+## 値も文字列のまま返す。**呼ぶ前にセーブしておくこと。** `purchased` が返ったら [method pending] を読む。
+## sku が `^[a-z0-9][a-z0-9_.-]{0,63}$` に合わなければ送らずに invalidParams。iOS のアプリのゲストは
+## signInRequired、Android のアプリと LINE では unsupported。プレイヤーの答えを待つので、返るまで長くかかることがある。
 ## 渡したアイテムも知りたいときは [method purchase_detail] を使う。
 func purchase(sku: String) -> Dictionary:
 	var response := await purchase_detail(sku)

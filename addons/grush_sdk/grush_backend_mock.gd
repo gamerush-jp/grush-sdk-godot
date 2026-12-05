@@ -37,6 +37,9 @@ var _room_serial := 1
 var _room_max_peers := DEFAULT_MAX_PEERS
 var _room_topology := "mesh"
 var _room_configured := false
+# 今の部屋が部屋コードを渡した join で作った部屋か。GameRush の自動の割り当て（部屋コードを渡さない join）は、
+# この部屋を選ばない。
+var _room_by_code := false
 var _net_handler := Callable()
 var _random := RandomNumberGenerator.new()
 var _mode_pattern := RegEx.create_from_string(MODE_PATTERN)
@@ -429,14 +432,18 @@ func _join(params: Dictionary) -> Dictionary:
 	var mismatched: bool = _room_configured and (
 		config["max_peers"] != _room_max_peers or config["topology"] != _room_topology
 	)
+	var code := "" if requested == null else str(requested).to_upper()
 	if mismatched:
-		# GameRush は部屋コードで指定した部屋が違う設定で既にあれば roomMismatch で断り、
-		# 部屋コードの無い join は設定の合う別の部屋へ振り分ける。
-		if requested != null:
+		# GameRush は部屋コードで指定した部屋が違う設定で既にあれば roomMismatch で断る。ほかの部屋コードの join は
+		# その部屋へ、部屋コードの無い join は設定の合う別の部屋へ入る。
+		if requested != null and code == _room_code:
 			return Result.failure(
 				Result.CODE_INVALID_PARAMS,
 				"The room already exists with a different capacity or topology."
 			)
+		_start_next_room()
+	elif requested == null and _room_by_code:
+		# GameRush の自動の割り当ては、部屋コードを渡した join が作った部屋を、空きがあっても選ばない。
 		_start_next_room()
 	_room_max_peers = int(config["max_peers"])
 	_room_topology = str(config["topology"])
@@ -447,7 +454,11 @@ func _join(params: Dictionary) -> Dictionary:
 	if index < 0:
 		return Result.failure(Result.CODE_UNAVAILABLE, "The mock room is full.")
 	if requested != null:
-		_room_code = str(requested).to_upper()
+		# 今の部屋と違う部屋コードの join は、その部屋コードの部屋を作ったものとして扱う。今の部屋の部屋コードで
+		# 入り直しても、部屋の作られ方は変わらない。
+		if code != _room_code:
+			_room_by_code = true
+		_room_code = code
 	elif _room_code == "":
 		_room_code = "MOCKROOM"
 	var existing: Array = []
@@ -503,14 +514,16 @@ func _capacity() -> int:
 	return mini(_room_max_peers, GRushMock.max_peers)
 
 
-# モックの部屋は1つなので、部屋が目安に届いていれば、どの部屋も目安以上だったことにする。
-# ゲームは新しい部屋へ移り、add_peer で作った相手は前の部屋に残る。
+# モックの部屋は1つなので、部屋が目安に届いていれば、どの部屋も目安以上だったことにする。設定の違う部屋と、
+# 部屋コードで作った部屋から自動の割り当てで出るときも同じ。ゲームは新しい部屋へ移り、add_peer で作った相手は
+# 前の部屋に残る。
 func _start_next_room() -> void:
 	_members.clear()
 	_outgoing_seq.clear()
 	_room_serial += 1
 	_room_code = "MOCKROOM%d" % _room_serial
 	_room_configured = false
+	_room_by_code = false
 
 
 func _leave() -> void:

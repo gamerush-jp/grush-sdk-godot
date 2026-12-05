@@ -32,6 +32,7 @@ func _init(grush: Node, backend: RefCounted) -> void:
 ## 部屋へ入る。[param target_room_size] は部屋の目安の人数で、1〜8 の整数。渡すと、新しい部屋から最大 8 部屋を
 ## 確かめ、目安に届いていない部屋のうち最も人数の少ない部屋へ入る。確かめた部屋がどれも目安以上なら新しい部屋が
 ## できる。範囲の外は invalidParams。0 は未指定で、目安を送らない。[param room_code] で部屋を指定したときは、指定した部屋へ入る。
+## [param room_code] を渡した join が作った部屋は、[param room_code] を渡さない join の候補にならない（部屋の数が上限のときも）。
 ## 目安を知らない版の GameRush では無視され、ゲームからは見分けられない。
 func join(mode := "default", room_code := "", target_room_size := 0) -> Dictionary:
 	if not _grush.is_available():
@@ -45,7 +46,9 @@ func join(mode := "default", room_code := "", target_room_size := 0) -> Dictiona
 
 
 ## 部屋へ入る。[method join] に、部屋の定員と形、ホストの選び方を足した形。[param options] のキーは次のとおりで、
-## どれも省略できる。値の検査は GameRush がし、合わなければ invalidParams。
+## どれも省略できる。[code]room_code[/code]・[code]target_room_size[/code]・[code]max_peers[/code]・[code]topology[/code]・
+## [code]host_selection[/code] の [code]0[/code] と空文字は、[method join] と同じく省略と同じで、送らない。
+## 値の検査は GameRush がし、合わなければ invalidParams。
 ## [br]- [code]mode[/code]: String。既定 [code]"default"[/code]。
 ## [br]- [code]room_code[/code]: String。指定した部屋へ入る。その部屋が違う定員か形で既にあれば invalidParams。
 ## [br]- [code]target_room_size[/code]: 部屋の目安の人数で、1〜定員の整数。働きは [method join] と同じ。
@@ -80,7 +83,7 @@ func join_with(options: Dictionary = {}) -> Dictionary:
 		"host_selection": "hostSelection",
 	}
 	for key in keys:
-		if options.has(key) and options[key] != null:
+		if options.has(key) and not _is_unset(options[key]):
 			params[keys[key]] = options[key]
 	var needs_room_config := (
 		params.has("maxPeers") or params.has("topology") or params.has("hostSelection")
@@ -94,6 +97,18 @@ func join_with(options: Dictionary = {}) -> Dictionary:
 		if not (prefer_friends is bool and not prefer_friends):
 			params["preferFriends"] = prefer_friends
 	return await _join(params)
+
+
+# join と同じく、0 と空文字は省略として送らない。join から書き換えたときに、使わない値が invalidParams にならないように。
+static func _is_unset(value: Variant) -> bool:
+	match typeof(value):
+		TYPE_NIL:
+			return true
+		TYPE_INT, TYPE_FLOAT:
+			return value == 0
+		TYPE_STRING, TYPE_STRING_NAME:
+			return String(value) == ""
+	return false
 
 
 ## 今いる部屋へ、相互フォローの相手を招く。GameRush が相手を選ぶシートを出し、プレイヤーが送るか閉じると返る。
