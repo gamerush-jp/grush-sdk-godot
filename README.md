@@ -4,7 +4,7 @@ GameRush の GameAPI を Godot 4 から呼ぶアドオン。ビルドの書き�
 
 ## 導入
 
-[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.24.1`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
+[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.25.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
 
 書き出しは Web。それ以外のプラットフォームでは自動的にモックへ落ちる。
 
@@ -89,6 +89,33 @@ var cancelled: Dictionary = await GRush.notifications.cancel("stamina")
 - 届くのは、サインインしていてアプリで通知を有効にしている、直近 14 日以内に遊んだプレイヤーだけ。同じゲームからは 1 人に 24 時間で 1 通まで。届いたかどうかはゲームには分からない
 - ゲストは `signInRequired`、Studio で定めていない `key` は `notificationNotFound`、形の合わない `key`（英小文字・数字・`_`・`-` の 32 文字まで）は `invalidParams`、ランタイムの版数が 17 未満と GameRush の外では `unsupported`。2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）`rateLimited`
 - エディタのモックは `GRushMock.notifications`（既定は空）に置いた `key` だけを受け、通知は送らない
+
+### 実績
+
+`GRush.achievements.unlock(key)`・`list()` は、GameRush の Studio で定めた実績（名前の `key`・言語ごとのタイトルと説明・絵柄）を、ゲームの中から解除し、一覧を読む。何をしたら解除かはゲームが決め、GameRush は誰がどの実績を解除したかを記録する。
+
+```gdscript
+# 最初のステージをクリアしたら解除する（Studio で key "first_clear" を定める）
+var unlocked: Dictionary = await GRush.achievements.unlock("first_clear")
+if unlocked["ok"] and unlocked["value"]["newly_unlocked"]:
+    play_fanfare()
+
+# 実績の画面を出す
+var list: Dictionary = await GRush.achievements.list()
+if list["ok"]:
+    for item in list["value"]:
+        draw_achievement(item["title"] if item["title"] != null else "???", item["icon"], item["unlocked"])
+```
+
+- `unlock` の値は `newly_unlocked`（`bool`）と `achievement` を持つ。初めて解除したときだけ `newly_unlocked` が `true` で、GameRush が解除のトースト（Studio で定めたタイトルと絵柄）を出す。トーストの文言と絵柄はゲームから渡せない。埋め込みではトーストは出ない
+- 解除済みの実績を送り直しても失敗にならず、`newly_unlocked` が `false` で、初めて解除した時刻が返る。起動のたびに送り直してよい
+- `list` の値は、有効な実績を Studio の並びの順に並べた `Array`。実績は `key`・`title`・`description`・`icon`・`reward_kind`・`hidden`・`unlocked`・`unlocked_at_ms`（初めて解除した UNIX 時刻のミリ秒の `int`。解除していなければ `null`）を持つ `Dictionary`。`title` と `description` はプレイヤーの表示言語で選んだ文言
+- 隠し実績（`hidden`）は、プレイヤーが解除するまで `title` も `description` も `null`。解除する前に題を見せたいゲームは、自分で文言を持つ。`description` は、作者が説明を書いていないときも `null`
+- `icon` は GameRush が用意した絵柄の名前（`trophy`・`medal`・`star` など）、`reward_kind` は `none` か `badge`。どちらも GameRush が返した文字列のまま入る
+- ゲストは `list` を読めるが、どれも `unlocked` が `false` で、`unlock` は `signInRequired`
+- `unlock` は、Studio で定めていないか無効にした `key` が `achievementNotFound`、形の合わない `key`（英小文字・数字・`_`・`-` の 32 文字まで）が `invalidParams`、閲覧中のプレビューの間と GameRush が解除を記録できないときが `unavailable`。2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）`rateLimited`。`list` は 5 秒に 1 回より多く呼ぶと（続けて 2 回までは通る）`rateLimited`
+- ランタイムの版数が 19 未満と GameRush の外では、どちらも `unsupported`
+- エディタのモックは `GRushMock.achievements`（既定は空）に置いた実績を返し、その `key` の解除だけを受ける。トーストは出さない（下の「エディタでの動作確認」）
 
 ### 部屋の定員と形
 
@@ -428,6 +455,18 @@ GRushMockShop.purchase_status = GRush.ShopApi.PURCHASE_PURCHASED
 GRushMockShop.lottery_draw = "stage.extra"
 await GRush.shop.purchase_detail("box")  # value は {"status": "purchased", "sku": "stage.extra", "drawn_sku": "stage.extra", "fallback": false}
 await GRush.shop.purchase_detail("box")  # 持っているので {"status": "purchased", "sku": "potion.heal", "drawn_sku": "stage.extra", "fallback": true}
+```
+
+実績のモックは、`GRushMock.achievements`（既定は空）に置いた `Dictionary` を、Studio で定めた実績に見立てる。`key` のほかは省け、`title` は省くと `key`、`icon` は `trophy`、`reward_kind` は `none`、`hidden` は `false`。`key` の形が合わないものと、前のものと同じ `key` のものは外す。`list` は置いた順に返し、`unlock` は GameRush と同じ順で、形の合わない `key` を `invalidParams`、`GRushMock.signed_in = false` を `signInRequired`、置いていない `key` を `achievementNotFound` で断る。初めての解除だけ `newly_unlocked` が `true` で、解除した時刻は `GRushMock.achievement_unlocks`（`key` → UNIX 時刻のミリ秒）に持つ。`GRushMock.signed_in = false` の `list` は、どれも `unlocked` が `false`。解除していない隠し実績は `title` と `description` が `null`。トーストは出さず、呼び出しの間隔の上限は再現しない。解除を消すときは `GRushMock.achievement_unlocks.clear()` を呼ぶ。
+
+```gdscript
+GRushMock.achievements = [
+    {"key": "first_clear", "title": "はじめてのクリア", "description": "ステージ 1 をクリアする", "icon": "flag"},
+    {"key": "secret_room", "title": "隠し部屋", "hidden": true},
+]
+await GRush.achievements.unlock("first_clear")  # value の newly_unlocked は true
+await GRush.achievements.unlock("first_clear")  # 解除済みなので newly_unlocked は false
+await GRush.achievements.list()  # secret_room は解除するまで title と description が null
 ```
 
 **`unreliable_drop_rate` は既定 0 だが、出荷前に必ず 0 より大きくして試すこと。** WebSocket 中継では `unreliable` も落ちずに届くため、パケットが落ちる前提で書けているかを確認できる場所はエディタのモックだけになる。

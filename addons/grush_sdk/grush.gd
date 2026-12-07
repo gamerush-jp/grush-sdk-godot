@@ -38,6 +38,7 @@ const ShopWeb := preload("res://addons/grush_sdk/grush_shop_web.gd")
 const ShopMock := preload("res://addons/grush_sdk/grush_shop_mock.gd")
 const TimeApi := preload("res://addons/grush_sdk/grush_time_api.gd")
 const NotificationsApi := preload("res://addons/grush_sdk/grush_notifications_api.gd")
+const AchievementsApi := preload("res://addons/grush_sdk/grush_achievements_api.gd")
 
 var backend: RefCounted
 var player: RefCounted
@@ -61,6 +62,8 @@ var shop: RefCounted
 var time: RefCounted
 ## Studio で定めた通知の予約と取り消し。
 var notifications: RefCounted
+## Studio で定めた実績の解除と一覧。
+var achievements: RefCounted
 
 
 func _ready() -> void:
@@ -104,6 +107,7 @@ func use_backend(replacement: RefCounted) -> void:
 	trade = TradeApi.new(self, backend)
 	time = TimeApi.new(self, backend)
 	notifications = NotificationsApi.new(self, backend)
+	achievements = AchievementsApi.new(self, backend)
 	if shop == null:
 		shop = ShopApi.new(self, backend, _shop_transport(backend))
 	else:
@@ -126,6 +130,7 @@ func _dispose() -> void:
 	trade = null
 	time = null
 	notifications = null
+	achievements = null
 
 
 func is_available() -> bool:

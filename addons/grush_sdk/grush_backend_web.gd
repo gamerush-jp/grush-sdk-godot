@@ -110,6 +110,13 @@ func _invoke(method: String, params: Dictionary) -> Variant:
 		"notifications.cancel":
 			var canceller := JavaScriptBridge.get_interface("GRushNotifications")
 			return canceller.cancel(str(params.get("key", ""))) if canceller != null else null
+		# 呼ぶのは版数 19 以上のランタイムだけ（grush_achievements_api.gd）で、どちらの関数も持つ。
+		"achievements.unlock":
+			var unlocker := JavaScriptBridge.get_interface("GRushAchievements")
+			return unlocker.unlock(str(params.get("key", ""))) if unlocker != null else null
+		"achievements.list":
+			var lister := JavaScriptBridge.get_interface("GRushAchievements")
+			return lister.list() if lister != null else null
 		"net.join":
 			if net == null:
 				return null
@@ -328,6 +335,8 @@ func _value_of(method: String, value: Variant) -> Variant:
 		"net.invite":
 			return _gd_value(value)
 		"net.openPeerProfile":
+			return _gd_value(value)
+		"achievements.unlock", "achievements.list":
 			return _gd_value(value)
 	return null
 

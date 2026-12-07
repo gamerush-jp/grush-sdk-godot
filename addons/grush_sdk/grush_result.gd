@@ -12,6 +12,8 @@ const CODE_INVALID_PARAMS := "invalidParams"
 const CODE_PREVIEW_REQUIRED := "previewRequired"
 ## [code]GRush.notifications[/code] の key の通知を、GameRush の Studio で定めていない。
 const CODE_NOTIFICATION_NOT_FOUND := "notificationNotFound"
+## [code]GRush.achievements.unlock[/code] の key の実績を、GameRush の Studio で定めていないか、無効にしている。
+const CODE_ACHIEVEMENT_NOT_FOUND := "achievementNotFound"
 const CODE_INTERNAL := "internal"
 
 
@@ -35,7 +37,7 @@ static func map_code(code: String) -> String:
 			return code
 		CODE_SIGN_IN_REQUIRED, CODE_CONSENT_DECLINED, CODE_INVALID_PARAMS:
 			return code
-		CODE_PREVIEW_REQUIRED, CODE_NOTIFICATION_NOT_FOUND:
+		CODE_PREVIEW_REQUIRED, CODE_NOTIFICATION_NOT_FOUND, CODE_ACHIEVEMENT_NOT_FOUND:
 			return code
 		_:
 			return CODE_INTERNAL

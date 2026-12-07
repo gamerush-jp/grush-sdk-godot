@@ -8,10 +8,12 @@ const Manifest := preload("res://addons/grush_sdk/grush_mock_manifest.gd")
 
 const STATE_PATH := GRushMock.STATE_PATH
 const STATE_SECTION := GRushMock.STATE_SECTION
-# モックが実装している一番新しい機能（部屋の相手のプロフィール）の版数。
-const MOCK_PROTOCOL_VERSION := 18
+# モックが実装している一番新しい機能（Studio で定めた実績）の版数。
+const MOCK_PROTOCOL_VERSION := 19
 # GameRush と同じ、Studio で定める通知の key の形。
 const NOTIFICATION_KEY_PATTERN := "^[a-z0-9][a-z0-9_-]{0,31}\\z"
+# GameRush と同じ、Studio で定める実績の key の形。
+const ACHIEVEMENT_KEY_PATTERN := "^[a-z0-9][a-z0-9_-]{0,31}\\z"
 # 1回の招待で選べる人数の上限。
 const INVITE_MAX_RECIPIENTS := 30
 # GameRush と同じ mode と部屋コードの形。`$` は末尾の改行の前でも合うので `\z` で終える。
@@ -45,6 +47,7 @@ var _random := RandomNumberGenerator.new()
 var _mode_pattern := RegEx.create_from_string(MODE_PATTERN)
 var _room_code_pattern := RegEx.create_from_string(ROOM_CODE_PATTERN)
 var _notification_key_pattern := RegEx.create_from_string(NOTIFICATION_KEY_PATTERN)
+var _achievement_key_pattern := RegEx.create_from_string(ACHIEVEMENT_KEY_PATTERN)
 
 
 func _init() -> void:
@@ -180,6 +183,10 @@ func _handle(method: String, params: Dictionary) -> Dictionary:
 			return _notification_schedule(params, true)
 		"notifications.cancel":
 			return _notification_schedule(params, false)
+		"achievements.unlock":
+			return _achievement_unlock(params)
+		"achievements.list":
+			return _achievement_list()
 		"net.join":
 			return _join(params)
 		"net.invite":
@@ -364,6 +371,74 @@ func _notification_schedule(params: Dictionary, scheduled: bool) -> Dictionary:
 		)
 	GRushMock.notification_states[key] = scheduled
 	return Result.ok({"key": key, "scheduled": scheduled})
+
+
+# GameRush と同じ順で断る。key の形はランタイムが、サインインと定義の有無は GameRush が確かめる。初めての解除だけ
+# newlyUnlocked が true で、その時刻を GRushMock.achievement_unlocks に持つ。トーストは出さない。
+func _achievement_unlock(params: Dictionary) -> Dictionary:
+	var key: Variant = params.get("key")
+	if not key is String or _achievement_key_pattern.search(key) == null:
+		return Result.failure(
+			Result.CODE_INVALID_PARAMS, "key must be an achievement key defined in the GameRush Studio."
+		)
+	if not GRushMock.signed_in:
+		return Result.failure(Result.CODE_SIGN_IN_REQUIRED, "Sign-in is required to unlock achievements.")
+	for definition in _achievement_definitions():
+		if definition["key"] != key:
+			continue
+		var newly_unlocked := not GRushMock.achievement_unlocks.has(key)
+		if newly_unlocked:
+			GRushMock.achievement_unlocks[key] = int(Time.get_unix_time_from_system() * 1000.0)
+		return Result.ok({"newlyUnlocked": newly_unlocked, "achievement": _achievement_wire(definition)})
+	return Result.failure(
+		Result.CODE_ACHIEVEMENT_NOT_FOUND, "No achievement is defined for key \"%s\"." % key
+	)
+
+
+func _achievement_list() -> Dictionary:
+	var achievements: Array = []
+	for definition in _achievement_definitions():
+		achievements.append(_achievement_wire(definition))
+	return Result.ok({"achievements": achievements})
+
+
+# GRushMock.achievements のうち、GameRush で定められる実績。key の形が合わないものと、前のものと同じ key のものは外す。
+func _achievement_definitions() -> Array:
+	var definitions: Array = []
+	var seen := {}
+	for entry in GRushMock.achievements:
+		if not entry is Dictionary:
+			continue
+		var key: Variant = entry.get("key")
+		if not key is String or _achievement_key_pattern.search(key) == null or seen.has(key):
+			continue
+		seen[key] = true
+		definitions.append(entry)
+	return definitions
+
+
+# ランタイムが返すのと同じ形。ゲストはどれも解除していない扱いで、解除していない隠し実績は文言を返さない。
+func _achievement_wire(definition: Dictionary) -> Dictionary:
+	var key: String = definition["key"]
+	var at: Variant = GRushMock.achievement_unlocks.get(key) if GRushMock.signed_in else null
+	var hidden_value: Variant = definition.get("hidden")
+	var hidden: bool = hidden_value is bool and hidden_value
+	var concealed: bool = hidden and at == null
+	return {
+		"key": key,
+		# GameRush の実績は必ずタイトルを持つ。モックで省いたタイトルは key で埋める。
+		"title": null if concealed else _achievement_text(definition.get("title"), key),
+		"description": null if concealed else _achievement_text(definition.get("description"), null),
+		"icon": _achievement_text(definition.get("icon"), "trophy"),
+		"rewardKind": _achievement_text(definition.get("reward_kind"), "none"),
+		"hidden": hidden,
+		"unlocked": at != null,
+		"unlockedAtMs": at,
+	}
+
+
+static func _achievement_text(value: Variant, fallback: Variant) -> Variant:
+	return value if value is String and value != "" else fallback
 
 
 func _set_consent(value: bool) -> void:
