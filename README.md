@@ -2,9 +2,11 @@
 
 GameRush の GameAPI を Godot 4 から呼ぶアドオン。ビルドの書き出し方は [対応エンジンと書き出しガイド](https://gamerush.jp/engines)。使い方の正（ランキング・公開プレイヤー状態・投稿が弾かれる条件とエラーコード・API トークン）は [SDK ガイド](https://gamerush.jp/sdk)。
 
+> **非推奨**: この SDK は非推奨です。今ある API は引き続き動きますが、新しい機能は [JavaScript の SDK](https://github.com/gamerush-jp/grush-sdk-js) にだけ足します。
+
 ## 導入
 
-[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.24.1`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
+[リリース](https://github.com/gamerush-jp/grush-sdk-godot/releases)から版（例: `v1.25.0`）を選んで取得し、`addons/grush_sdk/` をプロジェクトの `addons/` へコピーし、`Project > Project Settings > Plugins` で **GameRush SDK** を有効にする。有効化すると autoload シングルトン `GRush` が自動で登録される。
 
 書き出しは Web。それ以外のプラットフォームでは自動的にモックへ落ちる。
 
@@ -251,6 +253,14 @@ func _buy(sku: String) -> void:
     var bought: Dictionary = await GRush.shop.purchase(sku)
     if bought["ok"] and bought["value"] == GRush.ShopApi.PURCHASE_PURCHASED:
         _receive_items()  # 買い終えると pending に入る
+
+# 多連（作者が多連を足した抽選だけ）。商品の "multi" が回数と価格。
+func _buy_multi(sku: String) -> void:
+    save_game()
+    var bought: Dictionary = await GRush.shop.purchase_multi(sku)
+    if bought["ok"] and bought["value"]["status"] == GRush.ShopApi.PURCHASE_PURCHASED:
+        show_draws(bought["value"]["draws"])  # {"sku", "drawn_sku", "fallback"} の配列。演出に使う
+        _receive_items()  # 引いた回数ぶんの付与が pending に入る
 ```
 
 作者が GameRush の Studio か API キーで登録した商品（sku・商品名・価格・種類）を、プレイヤーが買う。ゲームは `products()` で商品を読み、value は `{"enabled": bool, "products": Array}`、商品は `{"sku", "name", "price_jpy", "type"}`。`price_jpy`（税込みの円）は作者が付けられる価格のどれかで、`GRush.ShopApi.Price`（`YEN_100`・`YEN_120`・`YEN_300`・`YEN_500`・`YEN_1000`・`YEN_2000`・`YEN_3000`・`YEN_5000`。値は円の額）と、その値を並べた `GRush.ShopApi.PRICES` で読める。販売が止まっているときは `enabled` が `false` で一覧は空。
@@ -270,6 +280,8 @@ func _buy(sku: String) -> void:
 `purchase(sku)` の value は `"purchased"`（買い終え、付与が `pending()` に入った。iOS のアプリと、作者のテスト購入）・`"pending"`（支払いの確認や保護者の承認の待ち。済むと `pending()` に入る。iOS のアプリ）・`"cancelled"`（プレイヤーがやめた。Web で呼んだとき）・`"alreadyOwned"`（同じ買い切りの商品をもう持っている。消費と抽選のアイテムでは返らない）。定数は `GRush.ShopApi.PURCHASE_*`。`GRush.ShopApi.PURCHASE_REDIRECTING`（`"redirecting"`）は非推奨で、GameRush は返さない。この SDK が知らない値も文字列のまま返る。
 
 渡したアイテムも知りたいときは `purchase_detail(sku)` を使う。value は `{"status", "sku", "drawn_sku", "fallback"}` で、`"status"` は `purchase` の value と同じ。`"sku"` は渡したアイテムで、`"purchased"` のときだけ、GameRush が付与を知らせたら入る（`protocol_version` 15 以上）。ほかは `""`。抽選では、当たったアイテムが `"drawn_sku"` に入り、持っている買い切りが当たって代わりを渡したときは `"fallback"` が `true` で `"sku"` が代わりのアイテム。抽選でなければ `"drawn_sku"` は `""`、`"fallback"` は `false`。どれも届いたアイテムを見せる演出に使い、セーブへの反映は `pending()` の付与で行う。**`purchase` を呼ぶ前にセーブしておく。** プレイヤーの答えを待つので、返るまで長くかかることがある。sku が `^[a-z0-9][a-z0-9_.-]{0,63}$` に合わなければ送らずに `invalidParams`。iOS のアプリのゲストは `signInRequired`。
+
+**多連（1 回の購入でまとめて引く買い方）は、作者が多連を足した抽選だけが持つ。** その抽選は `products()` で `"multi"`（`{"count", "price_jpy"}`。`"count"` は 1 回の購入で引く回数で 2〜11、`"price_jpy"` は多連の 1 回の購入の税込みの価格。多連の無い抽選では `null`）を持ち、`purchase_multi(sku)` で買う。value は `{"status", "draws"}` で、`"status"` は `"purchased"`・`"pending"`・`"cancelled"`（意味は `purchase` と同じ。`"alreadyOwned"` は返らない）。`"draws"` は引いた結果（`{"sku", "drawn_sku", "fallback"}` の配列。引いた順で、`"sku"` は渡したアイテム、`"drawn_sku"` は当たったアイテム、`"fallback"` は持っている買い切りが当たって代わりを渡したか）で、`"purchased"` のときだけ、GameRush が全件を知らせたら入る。ほかは空の配列。入らないこともあるので、当たったアイテムを見せる演出に使い、セーブへの反映は `pending()` の付与で行う。1 回の多連の購入は、引いた回数ぶんの付与を `pending()` に入れる（付与の id は 1 回ごとに別）。多連の無い抽選と、抽選でない商品に呼ぶと `unavailable`。買える面と、sku の形・ゲストの扱いは `purchase` と同じ。`protocol_version` が `GRush.ShopApi.MULTI_PROTOCOL_VERSION`（19）以上の GameRush で使え、それより古い GameRush では `unsupported`。
 
 買ったアイテムは付与として届き、`ack` するまで `pending()` に残る。`ack` は「ゲームへ届けた」ことを表す。消費のアイテムは買うたびに付与が 1 件ずつ届く。
 
@@ -410,6 +422,8 @@ GRushMockPlayerStates.define("custom-rival", {"level": 3}, false, 1300)
 
 抽選は `"type": "lottery"` の商品で、GameRush の Studio で登録するときと同じく、中身と確率を `"odds"`（`{"sku", "weight_bp"}` の配列。`weight_bp` はベーシスポイントで 1 = 0.01%、合計 10000、2〜30 件の別々の sku）、かぶりの扱いを `"duplicate_policy"`（`"fallback"` か `"stack"`）、`"fallback"` のときの代わりを `"fallback_sku"` で書く。中身と `"fallback_sku"` は `GRushMockShop.products` のほかの商品で、中身は買い切りか消費、`"fallback_sku"` は消費の商品。合わない抽選は警告を出して売らない。`products()` は GameRush と同じく `"odds"` を名前と `"percent"` で返す。`purchase` は確率どおりに 1 つを引いて付与し、`"purchased"` のときは `purchase_detail` で `"sku"`・`"drawn_sku"`・`"fallback"` を読める。`GRushMockShop.lottery_draw` に中身の sku を入れると、確率によらずそれを当てる（かぶりの扱いを試すとき。`""` で確率どおり）。
 
+多連は、抽選の商品に `"multi": {"count", "price_jpy"}` で書く。`"count"` は 2〜11 の整数、`"price_jpy"` は多連の 1 回の購入の価格（`GRush.ShopApi.Price` のどれか）で、単発の価格 × `"count"` を超えない。合わない設定の抽選は警告を出して売らない。`products()` はその抽選を `"multi"` つきで返し、`purchase_multi` は `"count"` 回を確率どおりに引いて、1 回ごとに付与を pending に積み、`"draws"` を返す。1 回引くたびに付与するので、同じ多連の中で同じ買い切りが 2 度当たると、2 度目はかぶりの扱いになる。`GRushMockShop.lottery_draws`（sku の配列）を置くと、1 回目・2 回目…に当てるアイテムを順に決められる（単発の購入は先頭を使い、配列に無い回は `lottery_draw` に従う）。多連の無い抽選と抽選でない商品は `unavailable`。`GRushMockShop.purchase_status` の `"cancelled"` と `"pending"` は `purchase_multi` にも効く（`"redirecting"` は効かず、`"purchased"` を返す）。
+
 ```gdscript
 GRushMockShop.products = [
     {"sku": "stage.extra", "name": "追加ステージ", "price_jpy": GRush.ShopApi.Price.YEN_300},
@@ -420,6 +434,7 @@ GRushMockShop.products = [
         "odds": [{"sku": "stage.extra", "weight_bp": 1000}, {"sku": "potion.heal", "weight_bp": 9000}],
         "duplicate_policy": GRush.ShopApi.DUPLICATE_POLICY_FALLBACK,
         "fallback_sku": "potion.heal",
+        "multi": {"count": 10, "price_jpy": GRush.ShopApi.Price.YEN_1000},  # 10 連を 1000 円で
     },
 ]
 GRushMockShop.grant("potion.heal")  # 購入を通さずに付与を積む
@@ -428,6 +443,11 @@ GRushMockShop.purchase_status = GRush.ShopApi.PURCHASE_PURCHASED
 GRushMockShop.lottery_draw = "stage.extra"
 await GRush.shop.purchase_detail("box")  # value は {"status": "purchased", "sku": "stage.extra", "drawn_sku": "stage.extra", "fallback": false}
 await GRush.shop.purchase_detail("box")  # 持っているので {"status": "purchased", "sku": "potion.heal", "drawn_sku": "stage.extra", "fallback": true}
+
+GRushMockShop.lottery_draw = ""
+GRushMockShop.lottery_draws = ["potion.heal", "stage.extra"]  # 1 回目と 2 回目。残りは確率どおり
+var multi: Dictionary = await GRush.shop.purchase_multi("box")  # 10 回引いて、付与を 10 件 pending に積む
+# multi["value"]["draws"][1] は {"sku": "potion.heal", "drawn_sku": "stage.extra", "fallback": true}
 ```
 
 **`unreliable_drop_rate` は既定 0 だが、出荷前に必ず 0 より大きくして試すこと。** WebSocket 中継では `unreliable` も落ちずに届くため、パケットが落ちる前提で書けているかを確認できる場所はエディタのモックだけになる。

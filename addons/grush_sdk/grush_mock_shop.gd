@@ -6,6 +6,8 @@ extends RefCounted
 ## 規則で弾く。消費の商品は GameRush と同じく何度でも買え、[code]GRush.shop.owned[/code] に入らない。
 ## 抽選の商品は確率どおりに（[member lottery_draw] を置けばそのアイテムを）1 つ引いて付与する。当たりが持っている
 ## 買い切りのアイテムなら、かぶりの扱いに従って代わりのアイテムを渡すか、もう 1 つ渡す（owned の `count` が増える）。
+## 多連（`multi`）を書いた抽選は、[code]GRush.shop.purchase_multi[/code] が回数ぶんを続けて引き、1 回ごとに付与を積む
+## （[member lottery_draws] を置けば、回ごとに当てるアイテムを決められる）。
 ## 付与はプロセスの中だけに持ち、[method reset] で消える。
 
 const Result := preload("res://addons/grush_sdk/grush_result.gd")
@@ -16,6 +18,9 @@ const MAX_ACK_IDS := ShopApi.MAX_ACK_IDS
 const LOTTERY_BP_TOTAL := 10000
 const LOTTERY_MIN_ENTRIES := 2
 const LOTTERY_MAX_ENTRIES := 30
+# GameRush と同じ多連の回数の幅。
+const LOTTERY_MULTI_MIN_COUNT := 2
+const LOTTERY_MULTI_MAX_COUNT := 11
 
 ## 売っている商品。[code]GRush.shop.products[/code] が返すのと同じ形（`sku`・`name`・`price_jpy`・`type`）の
 ## Dictionary。`price_jpy` は作者が付けられる価格（[code]GRush.ShopApi.Price[/code] のどれか。
@@ -26,8 +31,11 @@ const LOTTERY_MAX_ENTRIES := 30
 ## `"duplicate_policy"`（[code]GRush.ShopApi.DUPLICATE_POLICY_FALLBACK[/code] か
 ## [code]GRush.ShopApi.DUPLICATE_POLICY_STACK[/code]）、fallback のときに代わりに渡すアイテムを `"fallback_sku"` で
 ## 書く。中身と `fallback_sku` は [member products] のほかの商品で、中身は買い切りか消費、`fallback_sku` は消費の商品。
+## 多連（1 回の購入でまとめて引く買い方）を足すときは、抽選に `"multi"`（`{"count": int, "price_jpy": int}`）を書く。
+## `count` は 1 回の購入で引く回数（2〜11）、`price_jpy` は多連の 1 回の購入の価格（[code]GRush.ShopApi.Price[/code] の
+## どれか）で、単発の価格 × `count` を超えない。省くと多連の無い抽選。
 ## 合わない抽選は警告を出して売らない。[code]GRush.shop.products[/code] は、抽選を GameRush と同じく名前と
-## `percent` の `odds`・`duplicate_policy`・`fallback` で返す。
+## `percent` の `odds`・`duplicate_policy`・`fallback`・`multi` で返す。
 ## ほかの形は確かめずにそのまま返す。
 static var products: Array = [
 	{"sku": "starter_pack", "name": "Starter Pack", "price_jpy": ShopApi.Price.YEN_120},
@@ -45,6 +53,9 @@ static var purchase_status := "purchased"
 ## 抽選で必ず当てるアイテムの sku。その抽選の中身に無い sku と `""` では、確率どおりに引く。かぶりの扱いを試すのに
 ## 使う。
 static var lottery_draw := ""
+## 多連の 1 回目・2 回目…に必ず当てるアイテムの sku の配列。単発の購入は先頭を使う。空のときと、配列に無い回は
+## [member lottery_draw] に従い、その抽選の中身に無い sku の回は確率どおりに引く。同じ多連の中のかぶりを試すのに使う。
+static var lottery_draws: Array = []
 
 static var _grants: Array = []
 static var _sku_pattern := RegEx.create_from_string(ShopApi.SKU_PATTERN)
@@ -133,6 +144,11 @@ static func handle_products() -> Dictionary:
 					if fallback_sku == ""
 					else {"sku": fallback_sku, "name": _name_of(fallback_sku)}
 				)
+				if lottery["multi"] != null:
+					item["multi"] = {
+						"count": lottery["multi"]["count"],
+						"priceJpy": lottery["multi"]["price_jpy"],
+					}
 			listed.append(item)
 	return Result.ok({"enabled": true, "products": listed})
 
@@ -164,6 +180,31 @@ static func handle_purchase(params: Dictionary) -> Dictionary:
 	# iOS のアプリと同じく、付与を pending に積んで返す。合図は無い。
 	result["status"] = ShopApi.PURCHASE_PURCHASED
 	return Result.ok(result)
+
+
+# 1 回の購入で、多連の回数ぶんを引く。1 回引くたびに付与を積むので、同じ多連の中で同じ買い切りが 2 度当たれば、
+# 2 度目はかぶりの扱いになる。多連に redirecting は無いので、その設定では purchased を返す。
+static func handle_purchase_multi(params: Dictionary) -> Dictionary:
+	if not purchase_available:
+		return Result.failure(Result.CODE_UNSUPPORTED, "Purchases are not available here.")
+	var sku: Variant = params.get("sku")
+	if not (sku is String) or _sku_pattern.search(sku) == null:
+		return _invalid("Invalid sku.")
+	if not GRushMock.signed_in:
+		return Result.failure(Result.CODE_SIGN_IN_REQUIRED, "Purchases require sign-in.")
+	if not _sells(sku):
+		return _invalid("Item not found.")
+	var lottery: Variant = _lottery(_product(sku))
+	if lottery == null or lottery["multi"] == null:
+		return Result.failure(Result.CODE_UNAVAILABLE, "This product has no multi-draw.")
+	if purchase_status != ShopApi.PURCHASE_PURCHASED and purchase_status != ShopApi.PURCHASE_REDIRECTING:
+		return Result.ok({"status": purchase_status})
+	var draws: Array = []
+	for index in int(lottery["multi"]["count"]):
+		var drawn := _draw(lottery, index)
+		_grant(drawn["sku"])
+		draws.append(drawn)
+	return Result.ok({"status": ShopApi.PURCHASE_PURCHASED, "draws": draws})
 
 
 static func handle_pending() -> Dictionary:
@@ -220,12 +261,14 @@ static func draw(odds: Array, random: float) -> String:
 
 
 # 抽選を 1 回引き、渡すアイテム（sku）と、当たったアイテム（drawnSku）と、代わりを渡したか（fallback）を返す。
-static func _draw(lottery: Dictionary) -> Dictionary:
+# index は多連の中の何回目か（単発は 0）。
+static func _draw(lottery: Dictionary, index: int = 0) -> Dictionary:
 	var odds: Array = lottery["odds"]
+	var wanted: Variant = lottery_draws[index] if index < lottery_draws.size() else lottery_draw
 	var drawn := ""
 	for entry in odds:
-		if entry["sku"] == lottery_draw:
-			drawn = lottery_draw
+		if wanted is String and entry["sku"] == wanted:
+			drawn = wanted
 	if drawn == "":
 		drawn = draw(odds, randf())
 	var fallback: bool = (
@@ -249,8 +292,8 @@ static func _name_of(sku: String) -> String:
 	return sku if product == null else str(product.get("name", ""))
 
 
-# 抽選の商品なら、GameRush が受け付ける形に確かめた `{"odds", "duplicate_policy", "fallback_sku"}`（stack では
-# fallback_sku が ""）を返す。抽選でなければ null。受け付けない抽選は [method _listed] が外す。
+# 抽選の商品なら、GameRush が受け付ける形に確かめた `{"odds", "duplicate_policy", "fallback_sku", "multi"}`（stack では
+# fallback_sku が ""、多連が無ければ multi が null）を返す。抽選でなければ null。受け付けない抽選は [method _listed] が外す。
 static func _lottery(entry: Variant) -> Variant:
 	if not (entry is Dictionary) or ShopApi.type_of(entry.get("type")) != ShopApi.ITEM_TYPE_LOTTERY:
 		return null
@@ -264,11 +307,49 @@ static func _lottery(entry: Variant) -> Variant:
 	var odds: Array = []
 	for odd in entry["odds"]:
 		odds.append({"sku": odd["sku"], "weight_bp": int(odd["weight_bp"])})
-	return {"odds": odds, "duplicate_policy": policy, "fallback_sku": fallback_sku}
+	var multi: Variant = null
+	if entry.get("multi") is Dictionary:
+		multi = {
+			"count": int(entry["multi"]["count"]),
+			"price_jpy": int(entry["multi"]["price_jpy"]),
+		}
+	return {
+		"odds": odds,
+		"duplicate_policy": policy,
+		"fallback_sku": fallback_sku,
+		"multi": multi,
+	}
+
+
+# GameRush が多連の設定を受け付けない理由。受け付けるなら（多連が無いときも）""。
+static func _multi_problem(entry: Dictionary) -> String:
+	var multi: Variant = entry.get("multi")
+	if multi == null:
+		return ""
+	if not (multi is Dictionary):
+		return "multi must be a Dictionary with count and price_jpy"
+	var count: Variant = multi.get("count")
+	if count is float and float(count) == roundf(float(count)):
+		count = int(count)
+	if not (count is int) or count < LOTTERY_MULTI_MIN_COUNT or count > LOTTERY_MULTI_MAX_COUNT:
+		return (
+			"multi count must be a whole number of %d to %d"
+			% [LOTTERY_MULTI_MIN_COUNT, LOTTERY_MULTI_MAX_COUNT]
+		)
+	var price: Variant = multi.get("price_jpy")
+	if not ShopApi.is_price(price):
+		return "multi price_jpy %s is not one of %s" % [str(price), str(ShopApi.PRICES)]
+	# 単発を同じ回数だけ買う額を超える多連は、GameRush が登録させない。
+	if int(price) > int(entry.get("price_jpy", 0)) * count:
+		return "multi price_jpy must not be more than price_jpy times count"
+	return ""
 
 
 # GameRush が抽選を受け付けない理由。受け付けるなら ""。
 static func _lottery_problem(entry: Dictionary) -> String:
+	var multi_problem := _multi_problem(entry)
+	if multi_problem != "":
+		return multi_problem
 	var odds: Variant = entry.get("odds")
 	if not (odds is Array) or odds.size() < LOTTERY_MIN_ENTRIES or odds.size() > LOTTERY_MAX_ENTRIES:
 		return "odds must list 2 to 30 items"
