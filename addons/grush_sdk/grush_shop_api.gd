@@ -9,6 +9,7 @@ extends RefCounted
 ## [constant ITEM_TYPE_LOTTERY]（抽選）は同じプレイヤーが何度でも買え、買うたびに同じゲームの買い切りか消費の
 ## アイテムを 1 つ確率で引いて、その付与を [method pending] に入れる。抽選を返すのは版数が
 ## [constant LOTTERY_PROTOCOL_VERSION] 以上のランタイムだけ。
+## 作者が多連（1 回の購入でまとめて引く買い方）を足した抽選は、[method purchase_multi] で買える。
 ## 消費のアイテムを、ゲーム内通貨（ほかのアイテムや機能と交換する対価）として使ってはならない。抽選の商品を
 ## 作れるかは、GameRush の販売に関する取り決めに従う。
 ##
@@ -45,6 +46,10 @@ const ITEM_TYPE_LOTTERY := "lottery"
 ## 抽選（[constant ITEM_TYPE_LOTTERY]）を返すランタイムの版数。これより古いランタイムでは [method products] に
 ## 抽選が出ず、[method purchase_detail] に `sku` などが載らず、[method owned] の `count` は 1。
 const LOTTERY_PROTOCOL_VERSION := 15
+
+## 抽選の多連（[method purchase_multi]）を買えるランタイムの版数。これより古いランタイムでは
+## [method purchase_multi] が unsupported。
+const MULTI_PROTOCOL_VERSION := 20
 
 ## 抽選のかぶりの扱い。持っている買い切りのアイテムが当たったら、代わりに `fallback` のアイテム（消費）を渡す。
 const DUPLICATE_POLICY_FALLBACK := "fallback"
@@ -158,7 +163,10 @@ func dispose() -> void:
 ## 抽選の商品は、さらに中身と確率の `"odds"`（`{"sku": String, "name": String, "percent": float}` の配列。
 ## `percent` は小数第 2 位までで合計 100）と、かぶりの扱いの `"duplicate_policy"`（[constant DUPLICATE_POLICY_FALLBACK]
 ## か [constant DUPLICATE_POLICY_STACK]）と、[constant DUPLICATE_POLICY_FALLBACK] のときに代わりに渡すアイテムの
-## `"fallback"`（`{"sku": String, "name": String}`。[constant DUPLICATE_POLICY_STACK] では null）を持つ。
+## `"fallback"`（`{"sku": String, "name": String}`。[constant DUPLICATE_POLICY_STACK] では null）と、多連の
+## `"multi"`（`{"count": int, "price_jpy": int}`。`count` は 1 回の購入で引く回数で 2〜11、`price_jpy` は多連の 1 回の
+## 購入の税込みの価格。作者が多連を足していない抽選では null）を持つ。`multi` が null でない抽選は
+## [method purchase_multi] で買える。
 ## 販売が止まっているときと Android のアプリ・LINE では `enabled` が false で `products` は空。
 ## iOS のアプリでは、App Store の価格（100・120・300・500・1,000 円）に合う商品だけが入る。
 func products() -> Dictionary:
@@ -226,6 +234,32 @@ func purchase_detail(sku: String) -> Dictionary:
 	if detail == null:
 		return Result.failure(Result.CODE_INTERNAL, "GameRush returned an unreadable purchase result.")
 	return Result.ok(detail)
+
+
+## [param sku] の抽選を多連で買う。1 回の購入で、商品の `multi` の `count` 回を続けて引き、`price_jpy` を支払う。
+## value は `{"status": String, "draws": Array}`。`status` は [constant PURCHASE_PURCHASED]・
+## [constant PURCHASE_PENDING]・[constant PURCHASE_CANCELLED] のどれか（意味は [method purchase] と同じ。
+## `alreadyOwned` は返らない）で、この SDK が知らない値も文字列のまま返す。`draws` は引いた結果
+## （`{"sku": String, "drawn_sku": String, "fallback": bool}` の配列。引いた順）で、`sku` は渡したアイテム、
+## `drawn_sku` は当たったアイテム、`fallback` は持っている買い切りのアイテムが当たって代わりを渡したとき true。
+## `status` が [constant PURCHASE_PURCHASED] のときだけ、GameRush が全件を知らせたら入り、ほかは空の配列。
+## 入らないこともあるので、当たったアイテムを見せる演出に使い、セーブへの反映は [method pending] の付与で行う。
+## **呼ぶ前にセーブしておくこと。** `purchased` では、引いた回数ぶんの付与が [method pending] に入っている
+## （付与の id は 1 回ごとに別）ので、[method purchase] と同じく [method pending] を読んで反映し [method ack] する。
+## 多連の無い抽選と、抽選でない商品では unavailable。買える面と、sku の形・ゲストの扱いは [method purchase] と同じ。
+## ランタイムの版数が [constant MULTI_PROTOCOL_VERSION] 未満なら unsupported。
+func purchase_multi(sku: String) -> Dictionary:
+	if not _supported() or _grush.protocol_version() < MULTI_PROTOCOL_VERSION:
+		return Result.unsupported()
+	if _sku_pattern.search(sku) == null:
+		return Result.failure(Result.CODE_INVALID_PARAMS, "Invalid sku.")
+	var response := await _call("shop.purchaseMulti", {"sku": sku})
+	if not response["ok"]:
+		return response
+	var result: Variant = purchase_multi_of(response["value"])
+	if result == null:
+		return Result.failure(Result.CODE_INTERNAL, "GameRush returned an unreadable purchase result.")
+	return Result.ok(result)
 
 
 ## まだ ack していない付与（買って届いたアイテム）。value は `{"id": String, "sku": String,
@@ -372,7 +406,50 @@ static func lottery_of(raw: Dictionary, item: Dictionary) -> bool:
 	item["odds"] = odds
 	item["duplicate_policy"] = str(policy)
 	item["fallback"] = fallback
+	item["multi"] = multi_of(raw.get("multi"))
 	return true
+
+
+## GameRush が返した抽選の多連を、[method products] の `multi` にする。多連の無い抽選と、読めない多連は null
+## （抽選は単発で売れるので、商品は残す）。
+static func multi_of(raw: Variant) -> Variant:
+	if not (raw is Dictionary):
+		return null
+	var count := _whole(raw.get("count"))
+	var price := _whole(raw.get("priceJpy"))
+	if count < 2 or price < 1:
+		return null
+	return {"count": count, "price_jpy": price}
+
+
+# JSON の数は float で届く。整数の値ならその int、ほかは 0。
+static func _whole(raw: Variant) -> int:
+	if raw is int:
+		return raw
+	if raw is float and raw == roundf(raw):
+		return int(raw)
+	return 0
+
+
+## GameRush が返した多連の購入の結果を、[method purchase_multi] の value にする。読めなければ null。
+## 読めない 1 件のある `draws` は、全件を知らせる結果ではないので空にする。
+static func purchase_multi_of(raw: Variant) -> Variant:
+	var status: Variant = raw.get("status") if raw is Dictionary else raw
+	if not (status is String) or status == "":
+		return null
+	var result := {"status": status, "draws": []}
+	if status != PURCHASE_PURCHASED or not (raw is Dictionary) or not (raw.get("draws") is Array):
+		return result
+	var draws: Array = []
+	for entry in raw["draws"]:
+		if not (entry is Dictionary) or not _filled(entry.get("sku")):
+			return result
+		var fallback: Variant = entry.get("fallback")
+		if not _filled(entry.get("drawnSku")) or not (fallback is bool):
+			return result
+		draws.append({"sku": entry["sku"], "drawn_sku": entry["drawnSku"], "fallback": fallback})
+	result["draws"] = draws
+	return result
 
 
 ## GameRush が返した購入の結果を、[method purchase_detail] の value にする。読めなければ null。

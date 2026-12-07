@@ -208,6 +208,9 @@ func _invoke(method: String, params: Dictionary) -> Variant:
 			return shop.products() if shop != null else null
 		"shop.purchase":
 			return shop.purchase(params.get("sku", "")) if shop != null else null
+		# 呼ぶのは版数 20 以上のランタイムだけ（grush_shop_api.gd）で、その GRushShop は purchaseMulti を持つ。
+		"shop.purchaseMulti":
+			return shop.purchaseMulti(params.get("sku", "")) if shop != null else null
 		"shop.pending":
 			return shop.pending() if shop != null else null
 		"shop.ack":
@@ -326,7 +329,7 @@ func _value_of(method: String, value: Variant) -> Variant:
 			return _envelope(_gd_value(value), "trade")
 		"trade.ack", "shop.ack":
 			return _envelope(_gd_value(value), "acked")
-		"shop.purchase":
+		"shop.purchase", "shop.purchaseMulti":
 			return _envelope(_gd_value(value), "status")
 		"inbox.list", "trade.list", "trade.mine", "trade.accept":
 			return _gd_value(value)
