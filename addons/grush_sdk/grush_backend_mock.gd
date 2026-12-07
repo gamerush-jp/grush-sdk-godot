@@ -8,8 +8,8 @@ const Manifest := preload("res://addons/grush_sdk/grush_mock_manifest.gd")
 
 const STATE_PATH := GRushMock.STATE_PATH
 const STATE_SECTION := GRushMock.STATE_SECTION
-# モックが実装している一番新しい機能（Studio で定めた実績）の版数。
-const MOCK_PROTOCOL_VERSION := 19
+# モックが実装している一番新しい機能（抽選の多連）の版数。
+const MOCK_PROTOCOL_VERSION := 20
 # GameRush と同じ、Studio で定める通知の key の形。
 const NOTIFICATION_KEY_PATTERN := "^[a-z0-9][a-z0-9_-]{0,31}\\z"
 # GameRush と同じ、Studio で定める実績の key の形。
@@ -247,6 +247,8 @@ func _handle(method: String, params: Dictionary) -> Dictionary:
 			return GRushMockShop.handle_products()
 		"shop.purchase":
 			return GRushMockShop.handle_purchase(params)
+		"shop.purchaseMulti":
+			return GRushMockShop.handle_purchase_multi(params)
 		"shop.pending":
 			return GRushMockShop.handle_pending()
 		"shop.ack":
