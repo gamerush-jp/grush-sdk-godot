@@ -19,14 +19,22 @@ func _init(grush: Node, backend: RefCounted) -> void:
 
 
 ## Studio で定めた実績（[param key] はその名前。英小文字・数字・`_`・`-` の 32 文字まで）を、このプレイヤーについて
-## 解除する。値は `newly_unlocked`（この呼び出しで解除したかの bool）と `achievement`（[method list] の要素と同じ形。
-## 隠し実績でも `title` と `description` が入る）を持つ。初めて解除したとき（`newly_unlocked` が true）は、GameRush が
-## 解除のトーストを出す。トーストに出るのは Studio で定めたタイトルと絵柄で、ゲームからは渡せない。解除済みの実績を
-## もう一度送っても失敗にならず、`newly_unlocked` が false で、初めて解除した時刻が返る。
+## 解除する。値は `newly_unlocked`（この呼び出しで初めて解除したかの bool）と `achievement`（[method list] の要素と
+## 同じ形。隠し実績でも `title` と `description` が入る）を持つ。
+## [br]解除を受けるのは、プレイヤーがこのゲームをプレイしている間だけ。フィードでカードを眺めている間（閲覧中の
+## プレビューの間と、プレイしてから閲覧へ戻った後を含む）は、解除済みの実績でも unavailable。起動した直後には呼ばず、
+## プレイ中に条件を満たしたときに呼ぶ。
+## [br]同じ実績は何度解除しても失敗にならない。初めて解除した呼び出しだけ `newly_unlocked` が true で、解除済みの
+## 実績では false と初めて解除した時刻が返る。解除は 2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）rateLimited
+## なので、解除済みかどうかをまとめて知りたいときは [method list] で読み、解除していない実績だけを、条件を満たした
+## ときに送る。
+## [br]初めて解除したとき、GameRush は解除のトースト（Studio で定めたタイトルと絵柄。ゲームからは渡せない）を出す。
+## 埋め込みでは出ず、GameRush のアプリの一部では見えないことがある。解除の演出は GameRush のトーストだけに頼らず、
+## `newly_unlocked` を見てゲームの中で出す。
 ## [br]ゲストは signInRequired、Studio で定めていないか無効にした key は achievementNotFound、形の合わない key は
-## invalidParams、2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）rateLimited、閲覧中のプレビューの間と GameRush が
-## 解除を記録できないときは unavailable、ランタイムの版数が [constant ACHIEVEMENTS_PROTOCOL_VERSION] 未満のときと
-## GameRush の外では unsupported。モックは [member GRushMock.achievements] に置いた実績だけを受け、トーストは出さない。
+## invalidParams、GameRush が解除を記録できないときは unavailable、ランタイムの版数が
+## [constant ACHIEVEMENTS_PROTOCOL_VERSION] 未満のときと GameRush の外では unsupported。モックは
+## [member GRushMock.achievements] に置いた実績だけを受け、トーストは出さない。
 func unlock(key: String) -> Dictionary:
 	var response := await _call("achievements.unlock", {"key": key})
 	if not response["ok"]:
@@ -40,11 +48,11 @@ func unlock(key: String) -> Dictionary:
 
 
 ## Studio で定めた有効な実績を、Studio の並びの順で返す。値は Dictionary の Array で、それぞれ `key`・`title`・
-## `description`・`icon`（絵柄の名前。`trophy`・`medal`・`star` など）・`reward_kind`（`none` か `badge`）・`hidden`・
-## `unlocked`・`unlocked_at_ms`（初めて解除した UNIX 時刻のミリ秒の int。解除していなければ null）を持つ。`title` と
-## `description` はプレイヤーの表示言語で選んだ文言。隠し実績（`hidden`）は、プレイヤーが解除するまで `title` も
-## `description` も null。`description` は、作者が説明を書いていないときも null。ゲストにも返り、どれも `unlocked` が
-## false。
+## `description`・`icon`（絵柄の名前。`trophy`・`medal`・`star` など）・`hidden`・`unlocked`・`unlocked_at_ms`（初めて
+## 解除した UNIX 時刻のミリ秒の int。解除していなければ null）を持つ。`title` と `description` はプレイヤーの表示言語で
+## 選んだ文言。隠し実績（`hidden`）は、プレイヤーが解除するまで `title` も `description` も null。`description` は、
+## 作者が説明を書いていないときも null。ゲストにも返り、どれも `unlocked` が false。フィードでカードを眺めている間も
+## 読める。
 ## [br]5 秒に 1 回より多く呼ぶと（続けて 2 回までは通る）rateLimited、ランタイムの版数が
 ## [constant ACHIEVEMENTS_PROTOCOL_VERSION] 未満のときと GameRush の外では unsupported。モックは
 ## [member GRushMock.achievements] に置いた実績を返す。
@@ -72,7 +80,8 @@ func _call(method: String, params: Dictionary) -> Dictionary:
 
 
 ## GameRush が返した実績を、[method list] と [method unlock] が返す形の Dictionary にする。`key`・`icon`・`unlocked` の
-## 読めない実績は null。知らない `icon` と `reward_kind` は、GameRush が返した値のまま返す。
+## 読めない実績は null。知らない `icon` は、GameRush が返した値のまま返す。返すのは下の項目だけで、GameRush がほかに
+## 返す項目は読まない。
 static func achievement_of(raw: Variant) -> Variant:
 	if not raw is Dictionary:
 		return null
@@ -83,7 +92,6 @@ static func achievement_of(raw: Variant) -> Variant:
 		return null
 	var title: Variant = raw.get("title")
 	var description: Variant = raw.get("description")
-	var reward_kind: Variant = raw.get("rewardKind")
 	var hidden: Variant = raw.get("hidden")
 	var at: Variant = raw.get("unlockedAtMs")
 	# JSON を通った数は float で届く。UNIX 時刻のミリ秒は float の整数の範囲に収まるので、丸めて int にする。
@@ -93,7 +101,6 @@ static func achievement_of(raw: Variant) -> Variant:
 		"title": title if title is String else null,
 		"description": description if description is String else null,
 		"icon": icon,
-		"reward_kind": reward_kind if reward_kind is String else "none",
 		"hidden": hidden is bool and hidden,
 		"unlocked": unlocked,
 		"unlocked_at_ms": int(roundf(at)) if has_time else null,

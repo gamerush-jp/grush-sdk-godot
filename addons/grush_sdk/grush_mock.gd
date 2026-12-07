@@ -48,12 +48,12 @@ static var analytics_events: Array[Dictionary] = []
 ## notificationNotFound で断る。モックは予約の状態を [member notification_states]（key → bool）に持ち、通知は送らない。
 static var notifications: Array[String] = []
 static var notification_states: Dictionary = {}
-## Studio で定めた実績に見立てる並び。`key`（String）を持つ Dictionary で、`title`・`description`・`icon`・
-## `reward_kind`（どれも String）と `hidden`（bool）は省ける。省くと `title` は `key`、`icon` は `trophy`、
-## `reward_kind` は `none`、`hidden` は false。`GRush.achievements.list` はこの順に返し、`unlock` はここにある key
-## だけを受けて、ほかは achievementNotFound で断る。key の形が合わないものと、前のものと同じ key のものは外す。
-## モックは初めて解除した時刻を [member achievement_unlocks]（key → UNIX 時刻のミリ秒の int）に持ち、トーストは
-## 出さない。
+## Studio で定めた実績に見立てる並び。`key`（String）を持つ Dictionary で、`title`・`description`・`icon`（どれも
+## String）と `hidden`（bool）は省ける。省くと `title` は `key`、`icon` は `trophy`、`hidden` は false。
+## `GRush.achievements.list` はこの順に返し、`unlock` はここにある key だけを受けて、ほかは achievementNotFound で
+## 断る。key の形が合わないものと、前のものと同じ key のものは外す。モックは初めて解除した時刻を
+## [member achievement_unlocks]（key → UNIX 時刻のミリ秒の int）に持ち、トーストは出さない。プレイ中でない間の
+## unavailable は再現しない。
 static var achievements: Array = []
 static var achievement_unlocks: Dictionary = {}
 

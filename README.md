@@ -107,13 +107,15 @@ if list["ok"]:
         draw_achievement(item["title"] if item["title"] != null else "???", item["icon"], item["unlocked"])
 ```
 
-- `unlock` の値は `newly_unlocked`（`bool`）と `achievement` を持つ。初めて解除したときだけ `newly_unlocked` が `true` で、GameRush が解除のトースト（Studio で定めたタイトルと絵柄）を出す。トーストの文言と絵柄はゲームから渡せない。埋め込みではトーストは出ない
-- 解除済みの実績を送り直しても失敗にならず、`newly_unlocked` が `false` で、初めて解除した時刻が返る。起動のたびに送り直してよい
-- `list` の値は、有効な実績を Studio の並びの順に並べた `Array`。実績は `key`・`title`・`description`・`icon`・`reward_kind`・`hidden`・`unlocked`・`unlocked_at_ms`（初めて解除した UNIX 時刻のミリ秒の `int`。解除していなければ `null`）を持つ `Dictionary`。`title` と `description` はプレイヤーの表示言語で選んだ文言
+- `unlock` を受けるのは、プレイヤーがこのゲームをプレイしている間だけ。フィードでカードを眺めている間（閲覧中のプレビューの間と、プレイしてから閲覧へ戻った後を含む）は、解除済みの実績でも `unavailable`。起動した直後には呼ばず、プレイ中に条件を満たしたときに呼ぶ。`list` は、カードを眺めている間も読める
+- `unlock` の値は `newly_unlocked`（`bool`）と `achievement` を持つ。同じ実績は何度解除しても失敗にならず、初めて解除した呼び出しだけ `newly_unlocked` が `true`。解除済みの実績では `newly_unlocked` が `false` で、初めて解除した時刻が返る
+- 解除済みかどうかをまとめて知りたいときは `list` で読み、解除していない実績だけを、条件を満たしたときに `unlock` する。`unlock` を続けて呼べるのは 5 回までなので、解除済みの実績をまとめて送り直すと `rateLimited` になる
+- 初めて解除したとき、GameRush は解除のトースト（Studio で定めたタイトルと絵柄）を出す。トーストの文言と絵柄はゲームから渡せない。埋め込みでは出ず、GameRush のアプリの一部では見えないことがある。解除の演出は GameRush のトーストだけに頼らず、`newly_unlocked` を見てゲームの中で出す
+- `list` の値は、有効な実績を Studio の並びの順に並べた `Array`。実績は `key`・`title`・`description`・`icon`・`hidden`・`unlocked`・`unlocked_at_ms`（初めて解除した UNIX 時刻のミリ秒の `int`。解除していなければ `null`）を持つ `Dictionary`。`title` と `description` はプレイヤーの表示言語で選んだ文言
 - 隠し実績（`hidden`）は、プレイヤーが解除するまで `title` も `description` も `null`。解除する前に題を見せたいゲームは、自分で文言を持つ。`description` は、作者が説明を書いていないときも `null`
-- `icon` は GameRush が用意した絵柄の名前（`trophy`・`medal`・`star` など）、`reward_kind` は `none` か `badge`。どちらも GameRush が返した文字列のまま入る
+- `icon` は GameRush が用意した絵柄の名前（`trophy`・`medal`・`star` など）。GameRush が返した文字列のまま入る
 - ゲストは `list` を読めるが、どれも `unlocked` が `false` で、`unlock` は `signInRequired`
-- `unlock` は、Studio で定めていないか無効にした `key` が `achievementNotFound`、形の合わない `key`（英小文字・数字・`_`・`-` の 32 文字まで）が `invalidParams`、閲覧中のプレビューの間と GameRush が解除を記録できないときが `unavailable`。2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）`rateLimited`。`list` は 5 秒に 1 回より多く呼ぶと（続けて 2 回までは通る）`rateLimited`
+- `unlock` は、Studio で定めていないか無効にした `key` が `achievementNotFound`、形の合わない `key`（英小文字・数字・`_`・`-` の 32 文字まで）が `invalidParams`、プレイ中でない間と GameRush が解除を記録できないときが `unavailable`。2 秒に 1 回より多く呼ぶと（続けて 5 回までは通る）`rateLimited`。`list` は 5 秒に 1 回より多く呼ぶと（続けて 2 回までは通る）`rateLimited`
 - ランタイムの版数が 19 未満と GameRush の外では、どちらも `unsupported`
 - エディタのモックは `GRushMock.achievements`（既定は空）に置いた実績を返し、その `key` の解除だけを受ける。トーストは出さない（下の「エディタでの動作確認」）
 
@@ -457,7 +459,7 @@ await GRush.shop.purchase_detail("box")  # value は {"status": "purchased", "sk
 await GRush.shop.purchase_detail("box")  # 持っているので {"status": "purchased", "sku": "potion.heal", "drawn_sku": "stage.extra", "fallback": true}
 ```
 
-実績のモックは、`GRushMock.achievements`（既定は空）に置いた `Dictionary` を、Studio で定めた実績に見立てる。`key` のほかは省け、`title` は省くと `key`、`icon` は `trophy`、`reward_kind` は `none`、`hidden` は `false`。`key` の形が合わないものと、前のものと同じ `key` のものは外す。`list` は置いた順に返し、`unlock` は GameRush と同じ順で、形の合わない `key` を `invalidParams`、`GRushMock.signed_in = false` を `signInRequired`、置いていない `key` を `achievementNotFound` で断る。初めての解除だけ `newly_unlocked` が `true` で、解除した時刻は `GRushMock.achievement_unlocks`（`key` → UNIX 時刻のミリ秒）に持つ。`GRushMock.signed_in = false` の `list` は、どれも `unlocked` が `false`。解除していない隠し実績は `title` と `description` が `null`。トーストは出さず、呼び出しの間隔の上限は再現しない。解除を消すときは `GRushMock.achievement_unlocks.clear()` を呼ぶ。
+実績のモックは、`GRushMock.achievements`（既定は空）に置いた `Dictionary` を、Studio で定めた実績に見立てる。`key` のほかは省け、`title` は省くと `key`、`icon` は `trophy`、`hidden` は `false`。`key` の形が合わないものと、前のものと同じ `key` のものは外す。`list` は置いた順に返し、`unlock` は GameRush と同じ順で、形の合わない `key` を `invalidParams`、`GRushMock.signed_in = false` を `signInRequired`、置いていない `key` を `achievementNotFound` で断る。初めての解除だけ `newly_unlocked` が `true` で、解除した時刻は `GRushMock.achievement_unlocks`（`key` → UNIX 時刻のミリ秒）に持つ。`GRushMock.signed_in = false` の `list` は、どれも `unlocked` が `false`。解除していない隠し実績は `title` と `description` が `null`。トーストは出さず、呼び出しの間隔の上限と、プレイ中でない間の `unavailable` は再現しない。解除を消すときは `GRushMock.achievement_unlocks.clear()` を呼ぶ。
 
 ```gdscript
 GRushMock.achievements = [

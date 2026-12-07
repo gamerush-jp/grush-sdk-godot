@@ -417,7 +417,7 @@ func _achievement_definitions() -> Array:
 	return definitions
 
 
-# ランタイムが返すのと同じ形。ゲストはどれも解除していない扱いで、解除していない隠し実績は文言を返さない。
+# ランタイムが返す実績のうち、SDK が読む項目を同じ形で返す。ゲストはどれも解除していない扱いで、解除していない隠し実績は文言を返さない。
 func _achievement_wire(definition: Dictionary) -> Dictionary:
 	var key: String = definition["key"]
 	var at: Variant = GRushMock.achievement_unlocks.get(key) if GRushMock.signed_in else null
@@ -430,7 +430,6 @@ func _achievement_wire(definition: Dictionary) -> Dictionary:
 		"title": null if concealed else _achievement_text(definition.get("title"), key),
 		"description": null if concealed else _achievement_text(definition.get("description"), null),
 		"icon": _achievement_text(definition.get("icon"), "trophy"),
-		"rewardKind": _achievement_text(definition.get("reward_kind"), "none"),
 		"hidden": hidden,
 		"unlocked": at != null,
 		"unlockedAtMs": at,
