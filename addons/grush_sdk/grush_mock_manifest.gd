@@ -8,7 +8,8 @@ const MAX_BYTES := 64 * 1024
 const MAX_LEADERBOARDS := 20
 const MAX_TITLE_LENGTH := 60
 const MAX_KEY_LENGTH := 64
-const TOP_LEVEL_FIELDS := ["$schema", "leaderboards"]
+# achievements は GameRush がアップロードで確かめる。モックは読まない。
+const TOP_LEVEL_FIELDS := ["$schema", "leaderboards", "achievements"]
 const ENTRY_FIELDS := [
 	"key",
 	"title",
